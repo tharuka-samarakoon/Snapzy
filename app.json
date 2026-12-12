@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "Snapzy",
+    "slug": "snapzy",
+    "orientation": "portrait",
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Use the camera to take photos in Snapzy.",
+          "recordAudioAndroid": false
+        }
+      ]
+    ],
+    "userInterfaceStyle": "dark"
+  }
+}

@@ -1,0 +1,11 @@
+node_modules/
+.expo/
+dist/
+.env*
+*.jks
+*.keystore
+*.p8
+*.p12
+*.pem
+credentials.json
+*.log
