@@ -18,7 +18,7 @@ Stop the server with Ctrl+C.
 1. Switch languages and enter the demo. Complete or skip the guide. Reopen the project to verify it remembers the choice.
 2. Allow camera access. Try switching between both cameras.
 3. Tap AI Pose. Select a reference. Tap its thumbnail to change corners or × to remove.
-4. Tap the white shutter. Use Share to keep a copy before retaking. The camera file is temporary. Guides stay out of the photo.
+4. Tap the white shutter. Use Save or Share to keep a copy before retaking. The camera file is temporary. Guides stay out of the photo.
 
 This project uses local pose cards and an on-device model. The original HTML concept remains separate. Reference images come from the original prototype's Unsplash links.
 
@@ -29,7 +29,7 @@ Run npm ci after pulling. Use npx expo start --tunnel --clear when testing via a
 - Tap Eagy or AI Pose. Auto pose takes one temporary photo and uses PoseNet landmarks plus simple framing and exposure rules to suggest a tip. The speaker reads guidance if your device has a voice for the selected language. Tap Eagy Check in the editor for another check.
 - Hands-free samples up to six temporary photos while armed. Hold one wrist clearly above a visible shoulder for a three-second countdown. Tap Stop to cancel. Device shutter sounds may play. The model focuses on one person, may miss gestures and can trigger unintentionally. Group tips are manual. No appearance scores.
 - Choose a daily card or import a photo from the gallery for the corner thumbnail. Pinterest opens a separate search. Import only images you can use. No automatic Pinterest sync.
-- Portrait crops to 4:5. Zoom displays the relative position in the camera zoom range. Vibes are applied after capture. Filter selection in the editor starts from the original, so choose the look before cropping. Filter output has a longest edge of up to 1800 pixels.
+- Portrait crops to 4:5. Tap 1×, 2× or 3×, or pinch from 1× to 6×. Digital zoom crops the center of the captured frame and reduces resolution. It does not switch lenses. The external Phone camera uses its own controls.
 - Booth combines four shutter presses. Dump combines 2–9 gallery photos. Use Share to keep results. Session files are temporary. Settings contains Restart and Phone camera.
 - AI and image processing run in a local WebView. No subscription billing or sign-in is active.
 
@@ -50,6 +50,13 @@ Eagy uses single-person PoseNet landmarks, not identity detection. Start with a 
 
 ## Camera layout
 
-![Photo, Portrait, Booth, pose selection, coaching and Photo Dump](docs/camera.jpg)
+![Camera, digital zoom, Adjust, Filters, Crop and pose coaching](docs/camera.jpg)
 
 Layout preview from a React Native Web test with sample images in place of the camera feed. Confirm on a physical device that switching Photo → Portrait → Booth keeps the preview visible, the grid lines follow the crop, and Dump opens the picker only after Choose photos. The Booth undo arrow removes the last frame from the strip.
+
+
+## Photo editing
+
+Take a photo, or use Settings → Edit a photo. Adjust exposure, contrast, saturation, warmth, shadows and vignette. Filters and centered crops compose with the adjustments. Hold the picture for the unedited version. Reset clears edits. Save writes a new copy to Photos. Use Share if library access is restricted. Edited exports are JPEGs up to 2560 pixels on the long side. Unedited images use the input file. Leaving the editor discards unsaved edits.
+
+Run node studio/zoom.test.mjs to check zoom limits, pinch distance and center crop coordinates.

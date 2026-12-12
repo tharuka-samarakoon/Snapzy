@@ -1,3 +1,5 @@
+import Editor from "./studio/Editor";
+import { clampZoom, centeredCrop, span } from "./studio/zoom";
 import { evaluateHold, usable } from "./studio/match";
 import targets from "./studio/targets.json";
 import Engine from "./studio/Engine";
@@ -26,11 +28,11 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import * as Sharing from "expo-sharing";
+
 import store from "@react-native-async-storage/async-storage";
 import { AppState } from "react-native";
 import * as Picker from "expo-image-picker";
-import { manipulateAsync, SaveFormat, FlipType } from "expo-image-manipulator";
+import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 const samples = [
   [
     require("./photo-1524504388940-b1c1722653e1.jpg"),
@@ -130,14 +132,13 @@ function Snapzy() {
     go(3);
   }
   const [reference, refPhoto] = useState(null),
-    [zoom, setZoom] = useState(0),
+    [zoom, setZoom] = useState(1),
     [portrait, frame] = useState(false);
   const [active, setActive] = useState(AppState.currentState !== "background"),
     [epoch, retry] = useState(0),
     [paused, pause] = useState(false);
   const [error, fail] = useState(""),
-    [editing, edit] = useState(false),
-    [original, remember] = useState(null);
+    [editing, edit] = useState(false);
   const poses = reference
     ? [...samples, [{ uri: reference }, "Your reference", "ඔයාගේ රූපය"]]
     : samples;
@@ -184,7 +185,6 @@ function Snapzy() {
     retry((i) => i + 1);
   }
   async function adjust(uri, action) {
-    if (action === "reset") return original;
     if (action === "square" || action === "portrait") {
       const { width: w, height: h } = await Image.getSize(uri);
       const ratio = action === "square" ? 1 : 0.8;
@@ -206,19 +206,36 @@ function Snapzy() {
       })
     ).uri;
   }
-  async function change(action) {
-    if (editing) return;
-    edit(true);
+  const pinch = useRef(null);
+  function beginPinch(e) {
+    const d = span(e);
+    pinch.current = d ? { d, zoom } : null;
+  }
+  function movePinch(e) {
+    const d = span(e);
+    if (!d) {
+      pinch.current = null;
+      return;
+    }
+    if (!pinch.current) return beginPinch(e);
+    setZoom(clampZoom((pinch.current.zoom * d) / pinch.current.d));
+  }
+  async function takeFrame(options) {
+    const photo = await cam.current.takePictureAsync(options);
+    if (zoom === 1) return photo;
     try {
-      preview(await adjust(shot, action));
-    } catch (e) {
-      Alert.alert("Edit", e.message);
+      return await manipulateAsync(
+        photo.uri,
+        [{ crop: centeredCrop(photo.width, photo.height, zoom) }],
+        { compress: options.quality, format: SaveFormat.JPEG },
+      );
     } finally {
-      edit(false);
+      const file = new File(photo.uri);
+      if (file.exists) file.delete();
     }
   }
+  const [preset, setPreset] = useState("Original");
   async function review(uri) {
-    remember(uri);
     if (portrait) {
       try {
         uri = await adjust(uri, "portrait");
@@ -226,13 +243,7 @@ function Snapzy() {
         Alert.alert("Crop", e.message);
       }
     }
-    if (look !== "Original") {
-      try {
-        uri = await engine.current("filter", [uri], look);
-      } catch (e) {
-        Alert.alert("Vibes", e.message);
-      }
-    }
+    setPreset(look);
     setReady(false);
     keep(uri);
     preview(uri);
@@ -412,7 +423,7 @@ function Snapzy() {
       for (let n = 0; n < 20 && Date.now() < until; n++) {
         await wait(first ? 500 : 900);
         if (id !== token.current || !cam.current) return;
-        const sample = await cam.current.takePictureAsync({
+        const sample = await takeFrame({
           quality: first ? 0.95 : 0.4,
           shutterSound: false,
         });
@@ -475,7 +486,7 @@ function Snapzy() {
         );
         await wait(hand ? 1150 : 180);
         if (id !== token.current || !cam.current) return;
-        const temp = await cam.current.takePictureAsync({
+        const temp = await takeFrame({
           quality: 0.36,
           shutterSound: false,
         });
@@ -516,11 +527,11 @@ function Snapzy() {
       if (id === token.current) scanState(false);
     }
   }
-  async function checkPhoto() {
+  async function checkPhoto(uri = shot) {
     if (editing) return;
     edit(true);
     try {
-      const data = await engine.current("scan", [shot]);
+      const data = await engine.current("scan", [uri]);
       const message = coach(data, si).hint;
       Alert.alert("✦ Eagy", message);
       if (voice) Speech.speak(message, { language: si ? "si-LK" : "en-US" });
@@ -530,22 +541,7 @@ function Snapzy() {
       edit(false);
     }
   }
-  async function filterPhoto(name) {
-    if (editing) return;
-    edit(true);
-    try {
-      preview(
-        name === "Original"
-          ? original
-          : await engine.current("filter", [original], name),
-      );
-    } catch (e) {
-      Alert.alert("Snapzy", e.message);
-    } finally {
-      edit(false);
-    }
-  }
-  async function dump() {
+  async function dump(single = false) {
     if (busy.current || scanning) return;
     busy.current = true;
     pause(true);
@@ -554,11 +550,21 @@ function Snapzy() {
     try {
       const result = await Picker.launchImageLibraryAsync({
         mediaTypes: ["images"],
-        allowsMultipleSelection: true,
-        selectionLimit: 9,
-        orderedSelection: true,
+        allowsMultipleSelection: !single,
+        selectionLimit: single ? 1 : 9,
+        orderedSelection: !single,
       });
       if (result.canceled) return;
+      if (single) {
+        const { uri } = await manipulateAsync(result.assets[0].uri, [], {
+          format: SaveFormat.JPEG,
+          compress: 0.98,
+        });
+        setPreset("Original");
+        keep(uri);
+        preview(uri);
+        return;
+      }
       if (result.assets.length < 2)
         return Alert.alert(
           "Photo Dump",
@@ -568,7 +574,8 @@ function Snapzy() {
         "collage",
         result.assets.slice(0, 9).map((x) => x.uri),
       );
-      remember(output);
+
+      setPreset("Original");
       preview(output);
       keep(output);
     } catch (e) {
@@ -666,7 +673,7 @@ function Snapzy() {
     busy.current = true;
     try {
       tell(t("Processing…", "සකසමින්…"));
-      const photo = await cam.current.takePictureAsync({ quality: 0.95 });
+      const photo = await takeFrame({ quality: 0.95 });
       if (photo) {
         let uri = photo.uri;
         if (mode === "Booth") {
@@ -740,51 +747,17 @@ function Snapzy() {
           </View>
         </ImageBackground>
       ) : shot ? (
-        <>
-          <Image
-            source={{ uri: shot }}
-            style={{ flex: 1 }}
-            resizeMode="contain"
-          />
-          <Text style={[label, { color: gold }]}>
-            {editing ? "…" : t("EDIT", "සංස්කරණය")}
-          </Text>
-          <View style={row}>
-            <ScrollView horizontal>
-              {chip("✦ Eagy Check", checkPhoto, true)}
-              {looks.map((l) => chip(l, () => filterPhoto(l)))}
-            </ScrollView>
-          </View>
-          <View style={row}>
-            <ScrollView horizontal>
-              {[
-                [{ rotate: 90 }, "↻ 90°"],
-                [{ flip: FlipType.Horizontal }, "Mirror"],
-                ["square", "1:1"],
-                ["portrait", "4:5"],
-                ["reset", t("Original", "මුල් රුව")],
-              ].map(([a, b]) => (
-                <Btn key={b} onPress={() => change(a)}>
-                  {b}
-                </Btn>
-              ))}
-            </ScrollView>
-          </View>
-          <View style={row}>
-            <Btn onPress={() => !editing && preview(null)}>
-              {t("Retake", "නැවත ගන්න")}
-            </Btn>
-            <Btn
-              active
-              onPress={() =>
-                !editing &&
-                Sharing.shareAsync(shot).catch((e) => Alert.alert(e.message))
-              }
-            >
-              {t("Share", "බෙදාගන්න")}
-            </Btn>
-          </View>
-        </>
+        <Editor
+          uri={shot}
+          preset={preset}
+          si={si}
+          onClose={() => preview(null)}
+          onCheck={checkPhoto}
+          onKeep={(path) => {
+            keep(path);
+          }}
+          onBusy={edit}
+        />
       ) : !perm?.granted ? (
         <View style={{ flex: 1, justifyContent: "center", padding: 24 }}>
           {language}
@@ -841,6 +814,16 @@ function Snapzy() {
           )}
           <View
             testID="viewfinder"
+            onStartShouldSetResponderCapture={(e) =>
+              !scanning && !busy.current && span(e) > 0
+            }
+            onMoveShouldSetResponderCapture={(e) =>
+              !scanning && !busy.current && span(e) > 0
+            }
+            onResponderGrant={beginPinch}
+            onResponderMove={movePinch}
+            onResponderRelease={() => (pinch.current = null)}
+            onResponderTerminate={() => (pinch.current = null)}
             onLayout={({
               nativeEvent: {
                 layout: { width, height },
@@ -853,7 +836,12 @@ function Snapzy() {
               )
             }
             collapsable={false}
-            style={{ flex: 1, position: "relative", backgroundColor: "#111" }}
+            style={{
+              flex: 1,
+              position: "relative",
+              overflow: "hidden",
+              backgroundColor: "#111",
+            }}
           >
             {live && (
               <CameraView
@@ -861,14 +849,14 @@ function Snapzy() {
                 key={epoch}
                 facing={front ? "front" : "back"}
                 flash={!matching && flash ? "on" : "off"}
-                zoom={zoom}
+                zoom={0}
                 mirror={front}
                 onCameraReady={() => setReady(true)}
                 onMountError={(e) => {
                   setReady(false);
                   fail(e.message);
                 }}
-                style={fill}
+                style={[fill, { transform: [{ scale: zoom }] }]}
               />
             )}
             <View
@@ -1070,75 +1058,88 @@ function Snapzy() {
                   </View>
                 ) : (
                   <View
-                    style={{
-                      ...row,
-                      justifyContent: "space-between",
-                      paddingHorizontal: 10,
-                      paddingBottom: 14,
-                    }}
+                    style={{ alignItems: "center", paddingBottom: 12, gap: 8 }}
                   >
-                    {pill(
-                      "color-filter-outline",
-                      look === "Original" ? "Vibes" : look,
-                      () => panelSet("Vibes"),
-                    )}
                     <View
                       style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        borderRadius: 24,
-                        backgroundColor: "#080808ce",
+                        ...row,
+                        paddingVertical: 0,
+                        gap: 4,
+                        borderRadius: 28,
+                        paddingHorizontal: 4,
+                        backgroundColor: "#0009",
                       }}
                     >
-                      {[
-                        [-1, "remove"],
-                        [0, null],
-                        [1, "add"],
-                      ].map(([dir, name]) => (
-                        <Pressable
-                          key={dir}
-                          accessibilityLabel={
-                            dir === 0
-                              ? "Reset zoom"
-                              : dir > 0
-                                ? "Zoom in"
-                                : "Zoom out"
-                          }
-                          onPress={() =>
-                            setZoom((v) =>
-                              dir
-                                ? Math.max(0, Math.min(1, v + dir * 0.025))
-                                : 0,
-                            )
-                          }
-                          style={{
-                            width: dir ? 30 : 43,
-                            height: 40,
-                            justifyContent: "center",
-                            alignItems: "center",
-                          }}
-                        >
-                          {dir ? (
-                            <Ionicons name={name} color="white" size={15} />
-                          ) : (
-                            <Text
-                              maxFontSizeMultiplier={1}
-                              style={{ ...label, fontSize: 12, color: gold }}
+                      {[1, 2, 3].map((n) => {
+                        const selected =
+                          n === 1
+                            ? zoom < 1.5
+                            : n === 2
+                              ? zoom >= 1.5 && zoom < 2.5
+                              : zoom >= 2.5;
+                        return (
+                          <Pressable
+                            key={n}
+                            accessibilityLabel={"Zoom " + n + "x"}
+                            accessibilityState={{ selected }}
+                            onPress={() => setZoom(n)}
+                            style={{
+                              width: 46,
+                              height: 46,
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            <View
+                              style={{
+                                borderRadius: 23,
+                                backgroundColor: selected
+                                  ? "#303033ef"
+                                  : "#0808088c",
+                                width: selected ? 42 : 34,
+                                height: selected ? 42 : 34,
+                                alignItems: "center",
+                                justifyContent: "center",
+                              }}
                             >
-                              {zoom ? Math.round(zoom * 100) + "%" : "1×"}
-                            </Text>
-                          )}
-                        </Pressable>
-                      ))}
+                              <Text
+                                maxFontSizeMultiplier={1.1}
+                                style={{
+                                  ...label,
+                                  fontSize: selected ? 15 : 13,
+                                  color: selected ? gold : "white",
+                                }}
+                              >
+                                {selected ? Number(zoom.toFixed(1)) + "×" : n}
+                              </Text>
+                            </View>
+                          </Pressable>
+                        );
+                      })}
                     </View>
-                    {scanning
-                      ? pill("stop", "Stop", stopScan, true)
-                      : pill(
-                          "sparkles",
-                          "AI Pose",
-                          () => panelSet("Poses"),
-                          true,
-                        )}
+                    <View
+                      style={{
+                        ...row,
+                        paddingVertical: 0,
+                        width: "100%",
+                        justifyContent: "space-between",
+                        paddingHorizontal: 14,
+                      }}
+                    >
+                      {pill(
+                        "color-filter-outline",
+                        look === "Original" ? "Vibes" : look,
+                        () => panelSet("Vibes"),
+                      )}
+                      {scanning
+                        ? pill("stop", "Stop", stopScan, true)
+                        : pill(
+                            "sparkles",
+                            "AI Pose",
+                            () => panelSet("Poses"),
+                            true,
+                          )}
+                    </View>
                   </View>
                 )}
               </View>
@@ -1213,7 +1214,8 @@ function Snapzy() {
               <Pressable
                 onPress={() => {
                   setReady(false);
-                  remember(last);
+
+                  setPreset("Original");
                   preview(last);
                 }}
               >
@@ -1255,7 +1257,7 @@ function Snapzy() {
                 stopScan();
                 setReady(false);
                 flip(!front);
-                setZoom(0);
+                setZoom(1);
               })
             )}
           </View>
@@ -1318,7 +1320,10 @@ function Snapzy() {
                           "ෆොටෝ 2–9ක් තෝරලා කොලාජ් එකක් හදන්න. Share කරන්න කලින් බලන්න පුළුවන්.",
                         )}
                       </Text>
-                      <Btn active onPress={dump}>
+                      <Btn onPress={() => dump(true)}>
+                        {t("Edit one photo", "ෆොටෝ එකක් සකසන්න")}
+                      </Btn>
+                      <Btn active onPress={() => dump(false)}>
                         {t("Choose photos", "ෆොටෝ තෝරන්න")}
                       </Btn>
                     </View>
@@ -1326,6 +1331,9 @@ function Snapzy() {
                   {panel === "Settings" && (
                     <>
                       {language}
+                      <Btn onPress={() => dump(true)}>
+                        {t("Edit a photo", "ෆොටෝ එකක් සකසන්න")}
+                      </Btn>
                       <Btn
                         onPress={() => {
                           panelSet("");

@@ -10,6 +10,13 @@
           "cameraPermission": "Use the camera to take photos in Snapzy.",
           "recordAudioAndroid": false
         }
+      ],
+      [
+        "expo-media-library",
+        {
+          "savePhotosPermission": "Allow Snapzy to save photos you choose to your library.",
+          "granularPermissions": []
+        }
       ]
     ],
     "userInterfaceStyle": "dark"
