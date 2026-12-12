@@ -1,0 +1,16 @@
+import * as tf from '@tensorflow/tfjs-core'
+import '@tensorflow/tfjs-backend-cpu'
+import {load} from '@tensorflow-models/posenet'
+import graph from './net.json'
+import bytes from './net.bin'
+let model
+async function init(){
+ await tf.setBackend('cpu')
+ return load({architecture:'MobileNetV1',outputStride:16,inputResolution:257,multiplier:0.5,quantBytes:2,
+ modelUrl:tf.io.fromMemory({modelTopology:graph.modelTopology,weightSpecs:graph.weightsManifest[0].weights,weightData:bytes.buffer})})
+}
+window.detect=async canvas=>{
+ model ||= init()
+ const results=await (await model).estimateMultiplePoses(canvas,{maxDetections:1,scoreThreshold:.45,nmsRadius:22})
+ return results.map(p=>p.keypoints.map(({position:{x,y},score})=>[x/canvas.width,y/canvas.height,score]))
+}
