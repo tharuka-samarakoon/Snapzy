@@ -1,3 +1,4 @@
+import { autoTone, closestPose } from "./studio/analysis";
 import Editor from "./studio/Editor";
 import { clampZoom, centeredCrop, span } from "./studio/zoom";
 import { evaluateHold, usable } from "./studio/match";
@@ -390,11 +391,34 @@ function Snapzy() {
   const [matching, matchState] = useState(false);
   const [held, hold] = useState(false);
   const [left, side] = useState(false);
-  async function matchShot() {
-    if (!ready || !live || scanning || busy.current || pose < 0) return;
+  const [attempt, progress] = useState(0);
+  async function matchShot(smart = false) {
+    if (!ready || !live) {
+      Alert.alert(
+        "Eagy",
+        t(
+          "Wait for the camera, then try again.",
+          "කැමරාව සූදානම් වූ පසු නැවත උත්සාහ කරන්න.",
+        ),
+      );
+      return;
+    }
+    if (scanning || busy.current || (!smart && pose < 0)) return;
     const id = ++token.current;
     scanState(true);
+    progress(0);
     matchState(true);
+    panelSet("");
+    light(false);
+    setDelay(0);
+    if (mode === "Booth") {
+      modeSet("Photo");
+      frame(false);
+    }
+    if (smart) {
+      pick(-1);
+      side(false);
+    }
     busy.current = true;
     let previous = "",
       first = null;
@@ -406,10 +430,11 @@ function Snapzy() {
     };
     try {
       tell(t("Reading the reference…", "රූපය පරීක්ෂා කරනවා…"));
-      const target =
-        targets[pose] ?? (await engine.current("scan", [reference])).points;
+      let target = smart
+        ? null
+        : (targets[pose] ?? (await engine.current("scan", [reference])).points);
       if (id !== token.current) return;
-      if (!usable(target)) {
+      if (!smart && !usable(target)) {
         guide(
           t(
             "Choose a photo with visible eyes and shoulders",
@@ -419,10 +444,15 @@ function Snapzy() {
         return;
       }
       const until = Date.now() + 45000;
-      guide(t("Match the small photo", "පොඩි රූපයේ විදිහට ඉන්න"));
+      guide(
+        smart
+          ? t("Look at the camera", "කැමරාව දිහා බලන්න")
+          : t("Match the small photo", "පොඩි රූපයේ විදිහට ඉන්න"),
+      );
       for (let n = 0; n < 20 && Date.now() < until; n++) {
         await wait(first ? 500 : 900);
         if (id !== token.current || !cam.current) return;
+        progress(n + 1);
         const sample = await takeFrame({
           quality: first ? 0.95 : 0.4,
           shutterSound: false,
@@ -432,6 +462,20 @@ function Snapzy() {
           if (id !== token.current) return;
           const data = await engine.current("scan", [sample.uri]);
           if (id !== token.current) return;
+          if (!target) {
+            const index = closestPose(data.points, targets);
+            if (index < 0) {
+              guide(
+                t("Show your eyes and shoulders", "ඇස් සහ උරහිස් පෙන්වන්න"),
+              );
+              continue;
+            }
+            target = targets[index];
+            pick(index);
+            guide(poses[index][si ? 2 : 1]);
+            await wait(1250);
+            continue;
+          }
           const result = evaluateHold(target, data, first, si);
           first = result.anchor;
           if (result.hint) {
@@ -492,7 +536,15 @@ function Snapzy() {
         });
         let result;
         try {
-          result = coach(await engine.current("scan", [temp.uri]), si);
+          const data = await engine.current("scan", [temp.uri]);
+          result = coach(data, si);
+          if (!hand && result.pose >= 0) {
+            const index = closestPose(data.points, targets);
+            if (index >= 0) {
+              result.pose = index;
+              result.hint = poses[index][si ? 2 : 1];
+            }
+          }
         } finally {
           const f = new File(temp.uri);
           if (f.exists) f.delete();
@@ -527,15 +579,17 @@ function Snapzy() {
       if (id === token.current) scanState(false);
     }
   }
-  async function checkPhoto(uri = shot) {
+  async function checkPhoto(uri = shot, automatic = false) {
     if (editing) return;
     edit(true);
     try {
       const data = await engine.current("scan", [uri]);
+      if (automatic) return autoTone(data);
       const message = coach(data, si).hint;
       Alert.alert("✦ Eagy", message);
       if (voice) Speech.speak(message, { language: si ? "si-LK" : "en-US" });
     } catch (e) {
+      if (automatic) throw e;
       Alert.alert("Eagy", e.message);
     } finally {
       edit(false);
@@ -775,9 +829,7 @@ function Snapzy() {
               <Text style={{ ...label, color: held ? "#71f1a9" : gold }}>
                 ✦ EAGY • {held ? "1 / 2" : "AUTO"}
               </Text>
-              <Text style={{ ...label, color: gold }}>
-                {t("Pose check", "ඉරියව්ව බලනවා")}
-              </Text>
+              <Text style={{ ...label, color: gold }}>{attempt}/20</Text>
             </View>
           ) : (
             <View
@@ -1390,12 +1442,15 @@ function Snapzy() {
                         }}
                       >
                         {t(
-                          "Choose a pose for Auto shot. Eagy checks up to 20 frames on your phone. For Hands-free, raise one hand.",
-                          "රූපයක් තෝරලා Auto shot ඔබන්න. රූප 20ක් දක්වා ෆෝන් එකේම බලලා දෙවරක් ගැළපුණාම ෆොටෝ එක ගන්නවා. Hands-free සඳහා අතක් ඔසවන්න.",
+                          "Eagy picks a solo pose, guides you and captures after two steady matches. Up to 20 on-device checks.",
+                          "Eagy ඉරියව්වක් තෝරා උපදෙස් දෙයි. රූප 20ක් දක්වා බලලා දෙවරක් ගැළපුණාම ෆොටෝ එක ගන්නවා.",
                         )}
                       </Text>
+                      <Btn active onPress={() => matchShot(true)}>
+                        {t("✦ Guide me & capture", "✦ මඟ පෙන්වා ෆොටෝ එක ගන්න")}
+                      </Btn>
                       <View style={{ ...row, flexWrap: "wrap" }}>
-                        {chip("✦ Auto pose", () => goAI(), true)}
+                        {chip(t("Suggest", "යෝජනා"), () => goAI())}
                         {chip("Hands-free", () => goAI(true))}
                         {icon(
                           voice ? "volume-high" : "volume-mute",

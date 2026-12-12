@@ -21,17 +21,29 @@ export default function Editor({
   async function load() {
     try {
       const data = await new File(uri).base64();
+      web.current?.injectJavaScript("window.photoParts=[];true;");
+      for (let i = 0; i < data.length; i += 120000) {
+        web.current?.injectJavaScript(
+          "window.photoParts.push('" + data.slice(i, i + 120000) + "');true;",
+        );
+      }
       web.current?.injectJavaScript(
-        "window.start(" +
-          JSON.stringify(data) +
+        "window.start(window.photoParts.join('')" +
           "," +
           Boolean(si) +
           "," +
           JSON.stringify(preset) +
-          ");true;",
+          ");window.photoParts=null;true;",
       );
     } catch (e) {
       failed(e);
+    }
+  }
+  function actionIsAI(data) {
+    try {
+      return ["auto", "check"].includes(JSON.parse(data).action);
+    } catch {
+      return false;
     }
   }
   async function handle({ nativeEvent }) {
@@ -44,7 +56,7 @@ export default function Editor({
         onClose();
         return;
       }
-      if (!["check", "share", "save"].includes(action))
+      if (!["check", "auto", "share", "save"].includes(action))
         throw Error("Could not open this image.");
       let path = uri;
       if (jpeg) {
@@ -56,9 +68,13 @@ export default function Editor({
         dest.write(jpeg, { encoding: "base64" });
         path = dest.uri;
       }
-      if (action === "check") {
+      if (action === "check" || action === "auto") {
         try {
-          await onCheck(path);
+          const result = await onCheck(path, action === "auto");
+          if (action === "auto" && result)
+            web.current?.injectJavaScript(
+              "window.applyTone(" + JSON.stringify(result) + ");true;",
+            );
         } finally {
           if (jpeg) new File(path).delete();
         }
@@ -80,6 +96,10 @@ export default function Editor({
       onKeep(path);
       Alert.alert("Snapzy", si ? "ෆොටෝ එක සුරැකුවා" : "Saved to Photos");
     } catch (e) {
+      if (actionIsAI(nativeEvent.data)) {
+        Alert.alert("Eagy", e.message);
+        return;
+      }
       Alert.alert("Snapzy", e.message, [
         { text: "OK" },
         {

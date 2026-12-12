@@ -18,7 +18,11 @@ export default React.memo(
       seq = useRef(0);
     useEffect(
       () => () => {
-        for (const task of queue.current.values()) task.reject(Error("Closed"));
+        for (const task of queue.current.values()) {
+          clearTimeout(task.timer);
+          task.reject(Error("Closed"));
+        }
+        queue.current.clear();
       },
       [],
     );
@@ -47,7 +51,19 @@ export default React.memo(
           }, 25000);
           queue.current.set(id, { resolve, reject, timer });
           if (type === "scan" && !model.current) {
-            web.current.injectJavaScript(require("./vision.json") + "\n;true;");
+            // Pass the local bundle in smaller pieces to avoid oversized native messages.
+            const code = require("./vision.json");
+            web.current.injectJavaScript("window.snapCode='';true;");
+            for (let offset = 0; offset < code.length; offset += 96000) {
+              web.current.injectJavaScript(
+                "window.snapCode+=" +
+                  JSON.stringify(code.slice(offset, offset + 96000)) +
+                  ";true;",
+              );
+            }
+            web.current.injectJavaScript(
+              "if(!window.detect){const script=document.createElement('script');script.textContent=window.snapCode;document.head.appendChild(script)}window.snapCode='';true;",
+            );
             model.current = true;
           }
           web.current.injectJavaScript(
@@ -68,6 +84,8 @@ export default React.memo(
       <WebView
         ref={web}
         style={{ width: 2, height: 2 }}
+        onContentProcessDidTerminate={() => web.current?.reload()}
+        onRenderProcessGone={() => web.current?.reload()}
         containerStyle={{
           position: "absolute",
           width: 2,

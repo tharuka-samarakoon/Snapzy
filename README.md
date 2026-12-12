@@ -50,13 +50,19 @@ Eagy uses single-person PoseNet landmarks, not identity detection. Start with a 
 
 ## Camera layout
 
-![Camera, digital zoom, Adjust, Filters, Crop and pose coaching](docs/camera.jpg)
+![Camera, pose coaching, Adjust, AI Auto and Crop](docs/camera.jpg)
 
 Layout preview from a React Native Web test with sample images in place of the camera feed. Confirm on a physical device that switching Photo → Portrait → Booth keeps the preview visible, the grid lines follow the crop, and Dump opens the picker only after Choose photos. The Booth undo arrow removes the last frame from the strip.
 
 
 ## Photo editing
 
-Take a photo, or use Settings → Edit a photo. Adjust exposure, contrast, saturation, warmth, shadows and vignette. Filters and centered crops compose with the adjustments. Hold the picture for the unedited version. Reset clears edits. Save writes a new copy to Photos. Use Share if library access is restricted. Edited exports are JPEGs up to 2560 pixels on the long side. Unedited images use the input file. Leaving the editor discards unsaved edits.
+Take a photo, or use Settings → Edit a photo. Adjust exposure, contrast, saturation, warmth, shadows and vignette. Filters and repositionable crops compose with the adjustments. Hold the picture for the unedited version. Reset clears edits. Save writes a new copy to Photos. Use Share if library access is restricted. Edited exports are JPEGs up to 2560 pixels on the long side. Unedited images use the input file. Leaving the editor discards unsaved edits.
 
 Run node studio/zoom.test.mjs to check zoom limits, pinch distance and center crop coordinates.
+
+## Eagy and AI Auto
+
+Open EAGY and tap Guide me & capture. Turn on the speaker first for spoken cues using the voices installed on your device. Show your eyes and shoulders. Eagy selects the closest of five solo poses from a sampled still. Tap Stop to cancel. Check front and rear cameras on your phone, including cases where no person is visible.
+
+In Photo Shoot Studio tap AI Auto. PoseNet locates the eye region when possible. A local algorithm measures lighting, contrast and colour, using whole-image lighting when the eyes are unclear. Auto replaces the tone settings. Undo restores the previous edit. Drag a cropped picture to reframe it. Run node studio/analysis.test.mjs for reference selection and lighting checks.

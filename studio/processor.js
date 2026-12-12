@@ -16,10 +16,21 @@ async function run({type,images,filter}){
  ctx.drawImage(img,0,0,c.width,c.height)
  if(type==='scan'){
  const pixels=ctx.getImageData(0,0,c.width,c.height).data
- let brightness=0
- for(let i=0;i<pixels.length;i+=4)brightness+=.299*pixels[i]+.587*pixels[i+1]+.114*pixels[i+2]
  const [points=[]]=await detect(c)
- return {points,brightness:brightness*4/pixels.length}
+ const eyes=points[1]?.[2]>.4&&points[2]?.[2]>.4
+ const cx=eyes?(points[1][0]+points[2][0])*c.width/2:0
+ const radius=eyes?Math.abs(points[1][0]-points[2][0])*c.width:0
+ const cy=eyes?(points[1][1]+points[2][1])*c.height/2+.36*radius:0
+ let sum=0,sq=0,cast=0,high=0,face=0,count=0
+ const n=pixels.length/4
+ for(let i=0;i<n;i++){
+ const r=pixels[4*i],g=pixels[4*i+1],b=pixels[4*i+2]
+ const y=.299*r+.587*g+.114*b
+ sum+=y;sq+=y*y;cast+=r-b;if(y>234)high++
+ if(eyes&&(i%c.width-cx)**2+(Math.floor(i/c.width)-cy)**2<radius*radius){count++;face+=y}
+ }
+ const brightness=sum/n
+ return {points,brightness,subject:count>40?face/count:null,spread:Math.sqrt(Math.max(0,sq/n-brightness**2)),cast:cast/n,highlights:high/n}
  }
  if(type==='collage'){
  const n=images.length,cols=n>4?3:2,rows=Math.ceil(n/cols),size=cols===3?600:800
