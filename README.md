@@ -66,3 +66,11 @@ Run node studio/zoom.test.mjs to check zoom limits, pinch distance and center cr
 Open EAGY and tap Guide me & capture. Turn on the speaker first for spoken cues using the voices installed on your device. Show your eyes and shoulders. Eagy selects the closest of five solo poses from a sampled still. Tap Stop to cancel. Check front and rear cameras on your phone, including cases where no person is visible.
 
 In Photo Shoot Studio tap AI Auto. PoseNet locates the eye region when possible. A local algorithm measures lighting, contrast and colour, using whole-image lighting when the eyes are unclear. Auto replaces the tone settings. Undo restores the previous edit. Drag a cropped picture to reframe it. Run node studio/analysis.test.mjs for reference selection and lighting checks.
+
+## Free crop and pose imports
+
+Choose Crop → Free. Drag a gold corner to resize or drag inside to move the frame. Tap Free again to restore full bounds. Adjust shows the cropped composition. Use Undo or Redo to revisit a change. Scroll the adjustment row to reach Brilliance, Brightness, Black Point, Vibrance, Tint, Sharpness and Grain.
+
+In EAGY choose Gallery poses to select up to six saved solo images. A successful selection replaces the current session’s imports. The Pinterest shortcut opens external search. Save permitted images to your device first. Snapzy does not read your browsing activity. For a particular reference, tap its thumbnail and Auto shot. For recommendations tap Suggest, then reopen EAGY to browse the ranked list. Ranking uses visible joints and framing from the last sample. Left and right cues refer to the image frame.
+
+The Eagy icon is a vector redraw. Expo Go uses its own launcher icon. An installed standalone build uses eagy.png.

@@ -49,9 +49,19 @@ input::-webkit-slider-thumb{appearance:none;background:white;height:18px;width:1
 nav{height:57px}nav button{font-size:11px}#tools.compact{height:102px}
 @media(max-height:670px){#tools{height:124px}#meter{height:46px}.line{height:35px}#looks{padding-block:5px}nav{height:49px}#choices i{width:32px;height:32px}}
 @media(max-width:355px){header strong{font-size:12px}header button{font-size:11px;padding:6px}.line button{padding:5px;font-size:11px}}
+
+main{overflow:hidden}
+#box{position:absolute;border:1px solid white;box-shadow:0 0 0 100vmax #0009;touch-action:none;background:linear-gradient(90deg,transparent 33%,#fff7 33.3%,transparent 33.6%,transparent 66%,#fff7 66.3%,transparent 66.6%),linear-gradient(transparent 33%,#fff7 33.3%,transparent 33.6%,transparent 66%,#fff7 66.3%,transparent 66.6%)}
+#box b{position:absolute;width:42px;height:42px;display:grid;place-items:center}
+#box b:after{content:"";width:18px;height:18px;border:solid var(--g);border-width:4px 0 0 4px}
+#box b:nth-child(2){right:0;transform:rotate(90deg)}
+#box b:nth-child(3){bottom:0;transform:rotate(-90deg)}
+#box b:nth-child(4){bottom:0;right:0;transform:rotate(180deg)}
+#box b:nth-child(1){margin:-11px}#box b:nth-child(2){margin:-11px}#box b:nth-child(3),#box b:nth-child(4){margin:-11px}
+#status{color:#ffd075}
 </style></head>
 <body><header><button id="back">‹ Camera</button><strong>Photo Shoot Studio<small id="status">Ready to edit</small></strong><button id="save">Save</button></header>
-<main><canvas></canvas><button id="before">Hold Original</button><span id="note">Loading…</span></main>
+<main><canvas></canvas><div id="box" hidden><b data-edge="lt"></b><b data-edge="rt"></b><b data-edge="lb"></b><b data-edge="rb"></b></div><button id="before">Hold Original</button><span id="note">Loading…</span></main>
 <div class="line"><button aria-label="Undo" id="undo">↶</button><button aria-label="Redo" id="redo">↷</button><button id="reset">Reset</button><button id="check">✦ Eagy Check</button><button id="share">Share</button></div>
 <div id="looks"></div><section id="tools"><div id="meter"><span id="toolname"></span><output id="value">0</output><input aria-label="Adjustment" type="range" min="-100" max="100" value="0"></div><div id="choices"></div></section>
 <nav><button class="active"><svg viewBox="0 0 24 24"><path d="M3 6h4m5 0h9M3 12h10m5 0h3M3 18h5m5 0h8"/><circle cx="9" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg><span>Adjust</span></button>
@@ -59,22 +69,24 @@ nav{height:57px}nav button{font-size:11px}#tools.compact{height:102px}
 <button><svg viewBox="0 0 24 24"><path d="M6 2v16h16M2 6h16v16M9 15L21 3"/></svg><span>Crop</span></button></nav>
 <script>
 const by=id=>document.getElementById(id), pic=new Image(), view=document.querySelector('canvas'),range=document.querySelector('input')
-const tabs=[...document.querySelectorAll('nav button')], controls=['Exposure','Contrast','Color','Warmth','Shadows','Vignette','Highlights'],icons=['☀︎','◐','◒','◈','◑','◎']
+const tabs=[...document.querySelectorAll('nav button')], controls=['Exposure','Contrast','Color','Warmth','Shadows','Vignette','Highlights','Brilliance','Brightness','Black Point','Vibrance','Tint','Sharpness','Grain'],icons=['☀︎','◐','◒','◈','◑','◎','◓','✧','●','◉','◍','△','⁙']
 const filters=['Original','Vivid','Golden','Film','Y2K','Noir','Dramatic','Vivid Warm','Golden Film']
 const crops=['Free','1:1','4:5','9:16','16:9','Rotate','Mirror']
-const defaults=()=>({values:[0,0,0,0,0,0,0],x:0,y:0,look:0,crop:0,rotation:0,mirror:false})
+const defaults=()=>({values:controls.map(()=>0),rect:[0,0,1,1],x:0,y:0,look:0,crop:0,rotation:0,mirror:false})
 let state=defaults(),tab=0,tool=0,si=false,ok=false,frame=0,pending=false
 const post=data=>window.ReactNativeWebView.postMessage(JSON.stringify(data))
 function draw(c,limit,opt){
  const rot=opt.rotation%2,w=rot?pic.height:pic.width,h=rot?pic.width:pic.height
  const ratio=[w/h,1,.8,9/16,16/9][opt.crop]
- const cw=Math.min(w,h*ratio),ch=cw/ratio,scale=Math.min(1,limit/Math.max(cw,ch))
+ const [l,t,r,b]=opt.crop?[0,0,1,1]:opt.rect
+ const cw=opt.crop?Math.min(w,h*ratio):w*(r-l),ch=opt.crop?cw/ratio:h*(b-t),scale=Math.min(1,limit/Math.max(cw,ch))
  c.width=Math.max(1,Math.round(cw*scale));c.height=Math.max(1,Math.round(ch*scale))
  const ctx=c.getContext('2d',{willReadFrequently:true})
- ctx.translate(c.width/2,c.height/2);ctx.scale(opt.mirror?-scale:scale,scale);ctx.rotate(opt.rotation*Math.PI/2);ctx.drawImage(pic,-pic.width/2+opt.x*pic.width,-pic.height/2+opt.y*pic.height)
- const [ev,ct,sat,warm,sh,vig,hi]=opt.values
+ ctx.translate(c.width/2,c.height/2);ctx.translate((1-l-r)*w*scale/2,(1-t-b)*h*scale/2);ctx.scale(opt.mirror?-scale:scale,scale);ctx.rotate(opt.rotation*Math.PI/2);ctx.drawImage(pic,-pic.width/2+opt.x*pic.width,-pic.height/2+opt.y*pic.height)
+ const [ev,ct,sat,warm,sh,vig,hi,br,light,black,vib,tint,sharp,grain]=opt.values
  if(!opt.look&&!opt.values.some(Boolean))return
  const image=ctx.getImageData(0,0,c.width,c.height),d=image.data
+ const src=sharp?d.slice():null
  const exposure=2**(ev/90),contrast=1+ct/110,saturation=1+sat/100
  for(let i=0;i<d.length;i+=4){
  let r=d[i],g=d[i+1],b=d[i+2],y=.3*r+.59*g+.11*b
@@ -88,16 +100,50 @@ function draw(c,limit,opt){
  if(opt.look===5)r=g=b=(y-127)*1.15+127
  y=.3*r+.59*g+.11*b
  const x=(i/4%c.width)/c.width-.5,v=Math.floor(i/4/c.width)/c.height-.5
- const bias=127*(1-contrast)+hi*(y/255)**3+sh*(1-y/255)**2-vig*(x*x+v*v)*2
+ const noise=grain*((Math.imul(i+37,2654435761)>>>16)/65536-.5)*.6
+ const detail=src&&i>=4*c.width&&i<d.length-4*c.width&&i%(4*c.width)>0&&i%(4*c.width)<4*(c.width-1)?sharp*.01*(4*src[i+1]-src[i-3]-src[i+5]-src[i+1-4*c.width]-src[i+1+4*c.width]):0
+ const chroma=saturation+vib*.008*(1-(Math.max(r,g,b)-Math.min(r,g,b))/255)
+ const bias=noise+detail+light*.8-black*.8*(1-y/255)**2+br*.65*Math.sin(Math.PI*y/255)+127*(1-contrast)+hi*(y/255)**3+sh*(1-y/255)**2-vig*(x*x+v*v)*2
  const gain=contrast*exposure
- d[i]=(y+(r-y)*saturation)*gain+bias+warm*.5
- d[i+1]=(y+(g-y)*saturation)*gain+bias
- d[i+2]=(y+(b-y)*saturation)*gain+bias-warm*.5
+ d[i]=(y+(r-y)*chroma)*gain+bias+warm*.5
+ d[i+1]=(y+(g-y)*chroma)*gain+bias-tint*.55
+ d[i+2]=(y+(b-y)*chroma)*gain+bias-warm*.5
  }
  ctx.putImageData(image,0,0)
 }
-function render(){cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>draw(view,950,state))}
-const labels=()=>si?["එළිය","වෙනස","වර්ණ","උණුසුම","සෙවණැලි","දාර","දීප්තිය"]:controls
+const box=by('box'),free=()=>tab===2&&!state.crop
+function layout(){
+ const [l,t,r,b]=state.rect,s=Math.min(view.clientWidth/view.width,view.clientHeight/view.height),w=view.width*s,h=view.height*s
+ Object.assign(box.style,{left:(view.clientWidth-w)/2+l*w+'px',top:(view.clientHeight-h)/2+t*h+'px',width:(r-l)*w+'px',height:(b-t)*h+'px'})
+ return {w,h}
+}
+function render(){cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{
+ box.hidden=!free();by('before').hidden=free()
+ draw(view,950,free()?{...state,rect:[0,0,1,1]}:state)
+ if(free())layout()
+})}
+window.onresize=render
+let grip
+box.onpointerdown=e=>{
+ if(pending||grip)return
+ box.setPointerCapture(e.pointerId)
+ grip={id:e.pointerId,x:e.clientX,y:e.clientY,edge:e.target.dataset.edge,rect:state.rect,...layout()}
+}
+box.onpointermove=e=>{
+ if(!grip||e.pointerId!==grip.id)return
+ const {x,y,w,h,edge,rect:[l,t,r,b]}=grip,dx=(e.clientX-x)/w,dy=(e.clientY-y)/h
+ const clamp=(v,a,b)=>Math.max(a,Math.min(v,b))
+ if(!edge){
+ const a=clamp(dx,-l,1-r),c=clamp(dy,-t,1-b)
+ state.rect=[l+a,t+c,r+a,b+c]
+ }else{
+ const mw=Math.min(.95,64/w),mh=Math.min(.95,64/h)
+ state.rect=[edge.includes('l')?clamp(l+dx,0,r-mw):l,edge.includes('t')?clamp(t+dy,0,b-mh):t,edge.includes('r')?clamp(r+dx,l+mw,1):r,edge.includes('b')?clamp(b+dy,t+mh,1):b]
+ }
+ layout()
+}
+box.onlostpointercapture=()=>{grip=null;commit()}
+const labels=()=>si?["එළිය","වෙනස","වර්ණ","උණුසුම","සෙවණැලි","දාර","දීප්තිය","පැහැදිලි බව","එළිය","කළු මට්ටම","වර්ණ ජීවය","පැහැය","තියුණු බව","කැට"]:controls
 const past=[],future=[]
 let baseline='',timer
 function snapshot(){return JSON.stringify(state)}
@@ -111,7 +157,7 @@ by('undo').onclick=()=>recall(past,future)
 by('redo').onclick=()=>recall(future,past)
 function message(text){clearTimeout(timer);by('note').hidden=false;by('note').textContent=text;timer=setTimeout(()=>by('note').hidden=true,2700)}
 window.applyTone=({portrait,values})=>{
- state.values=values;state.look=0;tool=0;tab=0;menu();commit()
+ state.values=defaults().values.map((_,i)=>values[i]||0);state.look=0;tool=0;tab=0;menu();commit()
  by('status').textContent=portrait?(si?'මුහුණට අනුව':'Subject light'):(si?'ආලෝකය අනුව':'Scene light')
  message(si?'සකස් කළා • වෙනස් කළ හැක':'Auto applied • fine-tune below')
 }
@@ -140,7 +186,10 @@ function menu(){
  if(!ok||pending)return
  if(tab===0)tool=i
  if(tab===1)state.look=i
- if(tab===2){state.x=0;state.y=0;if(i===5)state.rotation=(state.rotation+1)%4;else if(i===6)state.mirror=!state.mirror;else state.crop=i}
+ if(tab===2){state.x=0;state.y=0;const [l,t,r,d]=state.rect
+ if(i===5){state.rotation=(state.rotation+1)%4;state.rect=state.mirror?[t,1-r,d,1-l]:[1-d,l,1-t,r]}
+ else if(i===6){state.mirror=!state.mirror;state.rect=[1-r,t,1-l,d]}
+ else {state.crop=i;if(!i)state.rect=[0,0,1,1]}}
  commit();b.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'})
  }
  el.append(b)
@@ -150,23 +199,23 @@ function menu(){
 function mark(){
  by('undo').disabled=!past.length;by('redo').disabled=!future.length
  by('toolname').textContent=labels()[tool]
- by('status').textContent=si?'සකසන්න සූදානම්':'Ready to edit'
+ by('status').textContent=free()?(si?'කොන් ඇද සකසන්න':'Drag corners or move frame'):si?'සකසන්න සූදානම්':'Ready to edit'
  ;[...by('looks').children].forEach(b=>b.classList.toggle('active',Number(b.dataset.look)===state.look))
  range.style.setProperty('--start',Math.min(50,50+state.values[tool]/2)+'%')
  range.style.setProperty('--end',Math.max(50,50+state.values[tool]/2)+'%')
- range.value=state.values[tool];by('value').textContent=range.value
+ range.min=tool>=12?0:-100;range.value=state.values[tool];by('value').textContent=range.value
  ;[...by('choices').children].forEach((b,i)=>b.classList.toggle('active',i===[tool,state.look,state.crop][tab]||(tab===2&&i===6&&state.mirror)))
 }
 range.oninput=()=>{state.values[tool]=Number(range.value);mark();render()}
 range.onchange=commit
-tabs.forEach((b,i)=>b.onclick=()=>{if(ok){tab=i;menu()}})
+tabs.forEach((b,i)=>b.onclick=()=>{if(ok){tab=i;menu();render()}})
 by('reset').onclick=()=>{state=defaults();commit()}
 by('back').onclick=()=>post({action:'back'})
 let drag=null
 function before(e){if(!ok||pending)return;e.currentTarget.setPointerCapture(e.pointerId);cancelAnimationFrame(frame);draw(view,950,defaults());by('note').hidden=false;by('note').textContent=si?'මුල් රූපය':'Original'}
 by('before').onpointerdown=before
 view.onpointerdown=e=>{
- if(tab!==2||!state.crop)return before(e)
+ if(free())return;if(tab!==2)return before(e)
  view.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,a:state.x,b:state.y}
 }
 view.onpointermove=e=>{

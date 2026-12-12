@@ -29,7 +29,9 @@ export function comparePose(target, { brightness, points: p }, si = false) {
   if (scale > 1.43) return hint("Step back a little", "ටිකක් පස්සට යන්න");
   if (scale < 0.68) return hint("Come a little closer", "ටිකක් ළං වෙන්න");
   if (Math.abs(p[0][0] - target[0][0]) > 0.13)
-    return hint("Move toward the center", "මැද පැත්තට එන්න");
+    return p[0][0] > target[0][0]
+      ? hint("Shift toward frame left", "රාමුවේ වමට ටිකක් යන්න")
+      : hint("Shift toward frame right", "රාමුවේ දකුණට ටිකක් යන්න");
   const dy = p[0][1] - target[0][1];
   if (Math.abs(dy) > 0.13)
     return dy > 0
@@ -37,7 +39,9 @@ export function comparePose(target, { brightness, points: p }, si = false) {
       : hint("Move lower in the frame", "රාමුවේ තව ටිකක් පහළට එන්න");
   const tilt = (a) => (a[1][1] - a[2][1]) / eyes(a);
   if (Math.abs(tilt(p) - tilt(target)) > 0.29)
-    return hint("Match the head tilt", "රූපයේ විදිහට හිස ඇල කරන්න");
+    return tilt(p) > tilt(target)
+      ? hint("Tilt your head toward frame left", "හිස රාමුවේ වමට ඇල කරන්න")
+      : hint("Tilt your head toward frame right", "හිස රාමුවේ දකුණට ඇල කරන්න");
   const turn = (a) => (a[0][0] - (a[1][0] + a[2][0]) / 2) / eyes(a);
   if (Math.abs(turn(p) - turn(target)) > 0.32)
     return hint("Turn your face like the photo", "රූපයේ විදිහට මුහුණ හරවන්න");
@@ -59,8 +63,39 @@ export function comparePose(target, { brightness, points: p }, si = false) {
       if (!visible(target, i)) continue;
       if (!visible(p, i)) return hint(en, sin);
       const delta = (k) => p[i][k] - p[0][k] - (target[i][k] - target[0][k]);
-      if (Math.hypot(delta(0), delta(1)) > (i <= 6 ? 0.155 : 0.135))
-        return hint(en, sin);
+      if (Math.hypot(delta(0), delta(1)) > (i <= 6 ? 0.155 : 0.135)) {
+        const [part, local] =
+          i <= 6
+            ? ["shoulder", "උරහිස"]
+            : i <= 8
+              ? ["elbow", "වැලමිට"]
+              : i <= 10
+                ? ["hand", "අත"]
+                : i <= 12
+                  ? ["hip", "ඉණ"]
+                  : i <= 14
+                    ? ["knee", "දණහිස"]
+                    : ["foot", "පාදය"];
+        const side = p[i][0] < p[0][0] ? "left" : "right";
+        const vertical = Math.abs(delta(1)) > Math.abs(delta(0));
+        const dir = vertical
+          ? delta(1) > 0
+            ? ["up", "ඉහළට"]
+            : ["down", "පහළට"]
+          : delta(0) > 0
+            ? ["left", "වමට"]
+            : ["right", "දකුණට"];
+        return hint(
+          "Frame " + side + " · move " + part + " " + dir[0],
+          "රාමුවේ " +
+            (side === "left" ? "වම්" : "දකුණු") +
+            " " +
+            local +
+            " " +
+            dir[1] +
+            " ගන්න",
+        );
+      }
     }
   }
   return null;

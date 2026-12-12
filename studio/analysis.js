@@ -20,12 +20,15 @@ export function autoTone({ brightness, subject, spread, cast, highlights }) {
   };
 }
 export function closestPose(points, targets) {
+  return rankPoses(points, targets)[0] ?? -1;
+}
+export function rankPoses(points, targets) {
   const visible = (p, i) => p[i]?.[2] > 0.35;
   if (
     ![0, 1, 2].every((i) => visible(points, i)) ||
     !(visible(points, 5) || visible(points, 6))
   )
-    return -1;
+    return [];
   const width = (p) => Math.abs(p[1][0] - p[2][0]);
   const scores = targets.map((t) => {
     let loss =
@@ -38,5 +41,5 @@ export function closestPose(points, targets) {
     }
     return loss;
   });
-  return scores.indexOf(Math.min(...scores));
+  return scores.map((_, i) => i).sort((a, b) => scores[a] - scores[b]);
 }

@@ -2,6 +2,8 @@
   "expo": {
     "name": "Snapzy",
     "slug": "snapzy",
+    "icon": "./eagy.png",
+    "splash": { "backgroundColor": "#610d24" },
     "orientation": "portrait",
     "plugins": [
       [

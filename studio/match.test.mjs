@@ -18,7 +18,7 @@ for (const target of targets) {
 const body = structuredClone(targets[1]);
 body[10][1] -= 0.33;
 assert(
-  comparePose(targets[1], { points: body, brightness: 140 }).includes("arm"),
+  comparePose(targets[1], { points: body, brightness: 140 }).includes("hand down"),
 );
 console.log(
   "Five references, missing landmarks, darkness, framing and wrist checks passed",
