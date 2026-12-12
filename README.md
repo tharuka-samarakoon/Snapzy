@@ -47,3 +47,9 @@ Copy vision.json and the corresponding legal notices back into studio.
 Choose AI Pose and a card or import a reference. Enable the speaker for spoken tips. Tap Auto shot when everyone is ready. This switches Booth to Photo and turns off flash and timer. A small photo stays in the corner, outside the saved result. Tap the square to stop.
 
 Eagy uses single-person PoseNet landmarks, not identity detection. Start with a clear solo portrait with eyes and shoulders visible. Pose checks use up to 20 temporary camera stills, aiming for a 45-second window. The second consecutive aligned sample with a stable nose position becomes the review photo. Mismatches reset the hold. Photos may be missed or triggered incorrectly, particularly in low light or with hidden limbs. Use Share to keep the result. Built-in targets in studio/targets.json follow the same order as the five sample photos. Run node studio/match.test.mjs to test the comparison logic.
+
+## Camera layout
+
+![Photo, Portrait, Booth, pose selection, coaching and Photo Dump](docs/camera.jpg)
+
+Layout preview from a React Native Web test with sample images in place of the camera feed. Confirm on a physical device that switching Photo → Portrait → Booth keeps the preview visible, the grid lines follow the crop, and Dump opens the picker only after Choose photos. The Booth undo arrow removes the last frame from the strip.
