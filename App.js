@@ -1,3 +1,5 @@
+import { evaluateHold, usable } from "./studio/match";
+import targets from "./studio/targets.json";
 import Engine from "./studio/Engine";
 import { coach } from "./studio/coach";
 import { File } from "expo-file-system";
@@ -83,7 +85,6 @@ export default function App() {
   const [front, flip] = useState(false),
     [shot, preview] = useState(null),
     [pose, pick] = useState(-1),
-    [ghost, toggle] = useState(false),
     [ready, setReady] = useState(false);
   const cam = useRef(null),
     busy = useRef(false);
@@ -232,7 +233,7 @@ export default function App() {
       else {
         refPhoto(uri);
         pick(samples.length);
-        toggle(false);
+        side(false);
         tell("");
       }
     } catch (e) {
@@ -301,6 +302,8 @@ export default function App() {
     }
   }
   function stopScan() {
+    matchState(false);
+    hold(false);
     token.current++;
     scanState(false);
     tell("");
@@ -320,6 +323,87 @@ export default function App() {
     [],
   );
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  const [matching, matchState] = useState(false);
+  const [held, hold] = useState(false);
+  const [left, side] = useState(false);
+  async function matchShot() {
+    if (!ready || !live || scanning || busy.current || pose < 0) return;
+    const id = ++token.current;
+    scanState(true);
+    matchState(true);
+    busy.current = true;
+    let previous = "",
+      first = null;
+    const guide = (msg) => {
+      if (previous !== msg) {
+        previous = msg;
+        say(msg);
+      }
+    };
+    try {
+      tell(t("Reading the reference…", "රූපය පරීක්ෂා කරනවා…"));
+      const target =
+        targets[pose] ?? (await engine.current("scan", [reference])).points;
+      if (id !== token.current) return;
+      if (!usable(target)) {
+        guide(
+          t(
+            "Choose a photo with visible eyes and shoulders",
+            "ඇස් සහ උරහිස් පෙනෙන රූපයක් තෝරන්න",
+          ),
+        );
+        return;
+      }
+      const until = Date.now() + 45000;
+      guide(t("Match the small photo", "පොඩි රූපයේ විදිහට ඉන්න"));
+      for (let n = 0; n < 20 && Date.now() < until; n++) {
+        await wait(first ? 500 : 900);
+        if (id !== token.current || !cam.current) return;
+        const sample = await cam.current.takePictureAsync({
+          quality: first ? 0.95 : 0.4,
+          shutterSound: false,
+        });
+        let retained = false;
+        try {
+          if (id !== token.current) return;
+          const data = await engine.current("scan", [sample.uri]);
+          if (id !== token.current) return;
+          const result = evaluateHold(target, data, first, si);
+          first = result.anchor;
+          if (result.hint) {
+            hold(false);
+            guide(result.hint);
+            continue;
+          }
+          if (!result.keep) {
+            hold(true);
+            guide(t("Perfect. Hold still", "හරි. ඔහොම ඉන්න"));
+            continue;
+          }
+          // Keep the checked frame rather than waiting for another shutter.
+          retained = true;
+          await review(sample.uri);
+          return;
+        } finally {
+          if (!retained) {
+            const f = new File(sample.uri);
+            if (f.exists) f.delete();
+          }
+        }
+      }
+      if (id === token.current)
+        guide(t("No match yet. Try again", "තවම ගැළපුණේ නැහැ. ආයෙත් බලමු"));
+    } catch (e) {
+      if (id === token.current) tell("Eagy · " + e.message);
+    } finally {
+      busy.current = false;
+      if (id === token.current) {
+        scanState(false);
+        matchState(false);
+        hold(false);
+      }
+    }
+  }
   async function goAI(hand = false) {
     if (!ready || busy.current || scanning) return;
     const id = ++token.current;
@@ -352,7 +436,7 @@ export default function App() {
         if (id !== token.current) return;
         if (!hand) {
           pick(result.pose);
-          toggle(false);
+          side(false);
           say(result.hint);
           return;
         }
@@ -478,7 +562,7 @@ export default function App() {
   );
   function selectPose(i) {
     pick(i);
-    toggle(false);
+    side(false);
     panelSet("");
     say(poses[i][si ? 2 : 1]);
   }
@@ -526,10 +610,7 @@ export default function App() {
   }
   const tips = [
     t("Choose a pose from the photo cards.", "කාඩ් එකකින් ඉරියව්වක් තෝරන්න."),
-    t(
-      "Tap Overlay or ask Eagy for an Auto pose.",
-      "Overlay හෝ Eagy Auto pose තෝරන්න.",
-    ),
+    t("Pick a pose, then tap Auto shot.", "ඉරියව්ව තෝරලා Auto shot ඔබන්න."),
     t("Tap the white circle to take a photo.", "ෆොටෝ එක ගන්න සුදු රවුම ඔබන්න."),
   ];
   return (
@@ -639,28 +720,49 @@ export default function App() {
           </View>
         ) : (
           <>
-            <View style={row}>
-              {icon(
-                flash ? "flash" : "flash-off-outline",
-                () => light(!flash),
-                flash,
-              )}
-              {icon(
-                delay ? "timer" : "timer-outline",
-                () => setDelay(delay ? 0 : 3),
-                delay,
-              )}
-              {chip("✦  EAGY", () => panelSet("Eagy"), true)}
-              {icon("grid-outline", () => lines(!grid), grid)}
-              {icon("options-outline", () => panelSet("Settings"))}
-            </View>
+            {matching ? (
+              <View style={row}>
+                <Text style={{ ...label, color: held ? "#71f1a9" : gold }}>
+                  ✦ EAGY • {held ? "1 / 2" : "AUTO"}
+                </Text>
+                <Text style={{ ...label, color: gold }}>
+                  {t("Pose check", "ඉරියව්ව බලනවා")}
+                </Text>
+              </View>
+            ) : (
+              <View style={row}>
+                {icon(
+                  flash ? "flash" : "flash-off-outline",
+                  () => light(!flash),
+                  flash,
+                )}
+                {icon(
+                  delay ? "timer" : "timer-outline",
+                  () => setDelay(delay ? 0 : 3),
+                  delay,
+                )}
+                {chip("✦  EAGY", () => panelSet("Eagy"), true)}
+                {pose >= 0
+                  ? icon(
+                      voice ? "volume-high" : "volume-mute",
+                      () => {
+                        sound(!voice);
+                        if (voice) Speech.stop();
+                        else say(t("Voice on", "හඬ සක්‍රියයි"), true);
+                      },
+                      voice,
+                    )
+                  : icon("grid-outline", () => lines(!grid), grid)}
+                {icon("options-outline", () => panelSet("Settings"))}
+              </View>
+            )}
             <View collapsable={false} style={{ flex: 1 }}>
               {live && (
                 <CameraView
                   ref={cam}
                   key={epoch}
                   facing={front ? "front" : "back"}
-                  flash={flash ? "on" : "off"}
+                  flash={!matching && flash ? "on" : "off"}
                   zoom={zoom}
                   mirror={front}
                   onCameraReady={() => setReady(true)}
@@ -718,34 +820,37 @@ export default function App() {
                   </View>
                 )}
                 {pose >= 0 && (
-                  <Image
-                    source={poses[pose][0]}
-                    style={
-                      ghost
-                        ? {
-                            ...fill,
-                            width: "100%",
-                            height: "100%",
-                            opacity: 0.34,
-                          }
-                        : {
-                            position: "absolute",
-                            right: 12,
-                            top: 75,
-                            width: 84,
-                            height: 116,
-                            borderWidth: 1,
-                            borderColor: gold,
-                            borderRadius: 15,
-                          }
-                    }
-                  />
+                  <Pressable
+                    accessibilityLabel="Move reference to other corner"
+                    onPress={() => side(!left)}
+                    style={{
+                      position: "absolute",
+                      top: 12,
+                      [left ? "left" : "right"]: 10,
+                      width: 58,
+                      height: 78,
+                      backgroundColor: "#111",
+                      borderColor: held ? "#71f1a9" : gold,
+                      borderWidth: 1.5,
+                      borderRadius: 12,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <Image
+                      resizeMode="contain"
+                      source={poses[pose][0]}
+                      style={{ width: "100%", height: "100%" }}
+                    />
+                  </Pressable>
                 )}
                 {error || info || mode === "Booth" ? (
                   <Pressable
-                    onPress={() => (scanning ? stopScan() : tell(""))}
+                    onPress={() => {
+                      if (!matching) scanning ? stopScan() : tell("");
+                    }}
                     style={{
                       alignSelf: "center",
+                      maxWidth: pose >= 0 ? "57%" : "92%",
                       margin: 12,
                       padding: 12,
                       borderRadius: 26,
@@ -757,86 +862,126 @@ export default function App() {
                       {error ||
                         info ||
                         "Photo Booth  •  " + strip.length + "/4"}
-                      {scanning ? "   ×" : ""}
+                      {scanning && !matching ? "   ×" : ""}
                     </Text>
                   </Pressable>
                 ) : null}
                 <View style={{ marginTop: "auto" }}>
-                  {pose >= 0 && (
+                  {pose >= 0 ? (
                     <View style={row}>
-                      {chip(ghost ? "Mini" : "Overlay", () => toggle(!ghost))}
-                      {chip("Next →", () =>
-                        selectPose((pose + 1) % poses.length),
+                      {scanning ? (
+                        matching ? null : (
+                          chip(t("Stop", "නවත්වන්න") + " ×", stopScan, true)
+                        )
+                      ) : (
+                        <>
+                          {icon("chevron-forward", () =>
+                            selectPose((pose + 1) % poses.length),
+                          )}
+                          {chip(
+                            "✦  Auto shot",
+                            () => {
+                              if (mode === "Booth") {
+                                modeSet("Photo");
+                                frame(false);
+                              }
+                              light(false);
+                              setDelay(0);
+                              matchShot();
+                            },
+                            true,
+                          )}
+                          {icon("close", () => {
+                            pick(-1);
+                            tell("");
+                            Speech.stop();
+                          })}
+                        </>
                       )}
-                      {chip("✕", () => {
-                        pick(-1);
-                        tell("");
-                      })}
                     </View>
+                  ) : (
+                    <>
+                      <View
+                        style={{
+                          ...row,
+                          alignSelf: "center",
+                          backgroundColor: "#0008",
+                          borderRadius: 32,
+                          paddingVertical: 0,
+                        }}
+                      >
+                        {icon("remove", () =>
+                          setZoom(Math.max(0, zoom - 0.025)),
+                        )}
+                        <Pressable
+                          onPress={() => setZoom(0)}
+                          style={{ minWidth: 66 }}
+                        >
+                          <Text style={{ ...label, color: gold }}>
+                            {zoom ? "+" + Math.round(zoom * 100) + "%" : "1×"}
+                          </Text>
+                        </Pressable>
+                        {icon("add", () => setZoom(Math.min(1, zoom + 0.025)))}
+                      </View>
+                      <View
+                        style={{
+                          ...row,
+                          justifyContent: "space-between",
+                          paddingHorizontal: 10,
+                        }}
+                      >
+                        {chip(
+                          "◉  " + (look === "Original" ? "Vibes" : look),
+                          () => panelSet("Vibes"),
+                        )}
+                        {scanning
+                          ? chip("Stop ×", stopScan, true)
+                          : chip("✦  AI Pose", () => panelSet("Poses"), true)}
+                      </View>
+                    </>
                   )}
-                  <View
-                    style={{
-                      ...row,
-                      alignSelf: "center",
-                      backgroundColor: "#0008",
-                      borderRadius: 32,
-                      paddingVertical: 0,
-                    }}
-                  >
-                    {icon("remove", () => setZoom(Math.max(0, zoom - 0.025)))}
-                    <Pressable
-                      onPress={() => setZoom(0)}
-                      style={{ minWidth: 66 }}
-                    >
-                      <Text style={{ ...label, color: gold }}>
-                        {zoom ? "+" + Math.round(zoom * 100) + "%" : "1×"}
-                      </Text>
-                    </Pressable>
-                    {icon("add", () => setZoom(Math.min(1, zoom + 0.025)))}
-                  </View>
-                  <View
-                    style={{
-                      ...row,
-                      justifyContent: "space-between",
-                      paddingHorizontal: 10,
-                    }}
-                  >
-                    {chip("◉  " + (look === "Original" ? "Vibes" : look), () =>
-                      panelSet("Vibes"),
-                    )}
-                    {scanning
-                      ? chip("Stop ×", stopScan, true)
-                      : chip("✦  AI Pose", () => panelSet("Poses"), true)}
-                  </View>
                 </View>
               </View>
             </View>
-            <View style={row}>
-              {["Portrait", "Photo", "Booth", "Dump"].map((m) => (
-                <Pressable
-                  key={m}
-                  onPress={() => {
-                    if (scanning) return;
-                    if (m === "Dump") return dump();
-                    modeSet(m);
-                    frame(m === "Portrait");
-                    tell(m === "Portrait" ? "Portrait  •  4:5" : "");
-                  }}
-                  style={{ padding: 7 }}
-                >
-                  <Text
-                    style={{
-                      ...label,
-                      fontSize: 12,
-                      letterSpacing: 0.6,
-                      color: mode === m ? gold : "#ccc",
+            {pose >= 0 ? (
+              <View style={{ ...row, paddingHorizontal: 15 }}>
+                <Text style={{ ...label, fontSize: 12, color: "#ffda96" }}>
+                  {matching
+                    ? t("Tap the square to stop", "නවත්වන්න කොටුව ඔබන්න")
+                    : t(
+                        "Up to 20 checks • hold for 2 matches",
+                        "Auto shot • රූප 20ක් දක්වා බලයි • දෙවරක් ගළපයි",
+                      )}
+                </Text>
+              </View>
+            ) : (
+              <View style={row}>
+                {["Portrait", "Photo", "Booth", "Dump"].map((m) => (
+                  <Pressable
+                    key={m}
+                    onPress={() => {
+                      if (scanning) return;
+                      if (m === "Dump") return dump();
+                      modeSet(m);
+                      frame(m === "Portrait");
+                      tell(m === "Portrait" ? "Portrait  •  4:5" : "");
                     }}
+                    style={{ padding: 7 }}
                   >
-                    {m.toUpperCase()}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+                    <Text
+                      style={{
+                        ...label,
+                        fontSize: 12,
+                        letterSpacing: 0.6,
+                        color: mode === m ? gold : "#ccc",
+                      }}
+                    >
+                      {m.toUpperCase()}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
             <View
               style={{
                 ...row,
@@ -845,7 +990,9 @@ export default function App() {
                 paddingBottom: 18,
               }}
             >
-              {last ? (
+              {matching ? (
+                <View style={{ width: 44 }} />
+              ) : last ? (
                 <Pressable
                   onPress={() => {
                     setReady(false);
@@ -863,8 +1010,10 @@ export default function App() {
               )}
               <Pressable
                 accessibilityLabel="Capture"
-                disabled={!ready || scanning}
-                onPress={() => (delay ? timed() : capture())}
+                disabled={!matching && (!ready || scanning)}
+                onPress={() =>
+                  matching ? stopScan() : delay ? timed() : capture()
+                }
                 style={{
                   borderWidth: 3,
                   borderColor: ready ? "white" : "gray",
@@ -876,17 +1025,22 @@ export default function App() {
                   style={{
                     width: 62,
                     height: 62,
-                    borderRadius: 32,
+                    borderRadius: matching ? 8 : 32,
+                    transform: [{ scale: matching ? 0.55 : 1 }],
                     backgroundColor: scanning ? gold : "white",
                   }}
                 />
               </Pressable>
-              {icon("camera-reverse-outline", () => {
-                stopScan();
-                setReady(false);
-                flip(!front);
-                setZoom(0);
-              })}
+              {matching ? (
+                <View style={{ width: 44 }} />
+              ) : (
+                icon("camera-reverse-outline", () => {
+                  stopScan();
+                  setReady(false);
+                  flip(!front);
+                  setZoom(0);
+                })
+              )}
             </View>
             {!!panel && (
               <View
@@ -970,8 +1124,8 @@ export default function App() {
                           }}
                         >
                           {t(
-                            "On-device pose check uses one photo. Hands-free checks up to 6 photos. Raise one hand above your shoulder for a 3s timer.",
-                            "ෆෝන් එකේම රූපයක් පරීක්ෂා කරනවා. Hands-free වල රූප 6ක් දක්වා බලනවා. අතක් උරහිසට ඉහළින් ඔසවන්න.",
+                            "Pick a reference, then tap Auto shot. Eagy checks up to 20 frames on this phone and keeps the second steady match. Hands-free uses a raised hand instead.",
+                            "රූපයක් තෝරලා Auto shot ඔබන්න. රූප 20ක් දක්වා ෆෝන් එකේම බලලා දෙවරක් ගැළපුණාම ෆොටෝ එක ගන්නවා. Hands-free සඳහා අතක් ඔසවන්න.",
                           )}
                         </Text>
                         <View style={{ ...row, flexWrap: "wrap" }}>
