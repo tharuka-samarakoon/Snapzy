@@ -44,71 +44,76 @@ export function comparePose(target, { brightness, points: p }, si = false) {
       : hint("Tilt your head toward frame right", "හිස රාමුවේ දකුණට ඇල කරන්න");
   const turn = (a) => (a[0][0] - (a[1][0] + a[2][0]) / 2) / eyes(a);
   if (Math.abs(turn(p) - turn(target)) > 0.32)
-    return hint("Turn your face like the photo", "රූපයේ විදිහට මුහුණ හරවන්න");
-  for (const [indices, en, sin] of [
-    [
-      [5, 6],
-      "Turn your shoulders like the photo",
-      "රූපයේ විදිහට උරහිස් හරවන්න",
-    ],
-    [[11, 12], "Match the hip position", "ඉණේ පිහිටීම ගළපන්න"],
-    [[9, 10, 7, 8], "Match the arm position", "අත් දෙක රූපයේ විදිහට තියාගන්න"],
-    [
-      [13, 14, 15, 16],
-      "Match your stance and show your feet",
-      "කකුල් දෙක රූපයේ විදිහට තියාගන්න",
-    ],
-  ]) {
-    for (const i of indices) {
-      if (!visible(target, i)) continue;
-      if (!visible(p, i)) return hint(en, sin);
-      const delta = (k) => p[i][k] - p[0][k] - (target[i][k] - target[0][k]);
-      if (Math.hypot(delta(0), delta(1)) > (i <= 6 ? 0.155 : 0.135)) {
-        const [part, local] =
-          i <= 6
-            ? ["shoulder", "උරහිස"]
-            : i <= 8
-              ? ["elbow", "වැලමිට"]
-              : i <= 10
-                ? ["hand", "අත"]
-                : i <= 12
-                  ? ["hip", "ඉණ"]
-                  : i <= 14
-                    ? ["knee", "දණහිස"]
-                    : ["foot", "පාදය"];
-        const side = p[i][0] < p[0][0] ? "left" : "right";
-        const vertical = Math.abs(delta(1)) > Math.abs(delta(0));
-        const dir = vertical
-          ? delta(1) > 0
-            ? ["up", "ඉහළට"]
-            : ["down", "පහළට"]
-          : delta(0) > 0
-            ? ["left", "වමට"]
-            : ["right", "දකුණට"];
+    return turn(p) > turn(target)
+      ? hint("Turn your face toward frame left", "මුහුණ රාමුවේ වමට ටිකක් හරවන්න")
+      : hint("Turn your face toward frame right", "මුහුණ රාමුවේ දකුණට ටිකක් හරවන්න");
+  // Resolve one correction at a time, starting with the torso.
+  for (const i of [5, 6, 11, 12, 9, 10, 7, 8, 13, 14, 15, 16]) {
+    if (!visible(target, i)) continue;
+    const group = Math.floor((i - 5) / 2);
+    const [part, local] = [
+      ["shoulder", "උරහිස"],
+      ["elbow", "වැලමිට"],
+      ["hand", "අත"],
+      ["hip", "ඉණ"],
+      ["knee", "දණහිස"],
+      ["foot", "පාදය"],
+    ][group];
+    if (!visible(p, i)) {
+      if (i >= 13)
         return hint(
-          "Frame " + side + " · move " + part + " " + dir[0],
-          "රාමුවේ " +
-            (side === "left" ? "වම්" : "දකුණු") +
-            " " +
-            local +
-            " " +
-            dir[1] +
-            " ගන්න",
+          "Include your knees and feet in the frame",
+          "දණහිස් සහ පාද පෙනෙන විදිහට රාමුව සකස් කරන්න",
         );
-      }
+      return hint("Keep your " + part + " in view", local + " කැමරාවට පෙන්වන්න");
     }
+    const delta = (k) => p[i][k] - p[0][k] - (target[i][k] - target[0][k]);
+    const x = delta(0),
+      y = delta(1);
+    const tolerance = i <= 6 ? 0.135 : i >= 15 ? 0.085 : 0.105;
+    if (Math.hypot(x, y) <= tolerance) continue;
+    const left = p[i][0] < p[0][0];
+    const dir =
+      Math.abs(y) > Math.abs(x)
+        ? y > 0
+          ? ["up", "ඉහළට"]
+          : ["down", "පහළට"]
+        : x > 0
+          ? ["left", "වමට"]
+          : ["right", "දකුණට"];
+    return hint(
+      "Move the " +
+        part +
+        " on the " +
+        (left ? "left" : "right") +
+        " of the frame " +
+        dir[0],
+      "රාමුවේ " +
+        (left ? "වම්" : "දකුණු") +
+        " පැත්තේ " +
+        local +
+        " " +
+        dir[1] +
+        " ගන්න",
+    );
   }
   return null;
 }
 
-// Reset immediately on mismatch. Two successive aligned frames are required.
 export function evaluateHold(target, data, previous, si) {
   const hint = comparePose(target, data, si);
   if (hint) return { hint, anchor: null, keep: false };
-  const anchor = data.points[0];
-  const keep = Boolean(
-    previous &&
-      Math.hypot(anchor[0] - previous[0], anchor[1] - previous[1]) < 0.045,
-  );
+  const anchor = data.points.map((p) => p?.slice(0, 2));
+  const keep =
+    !!previous &&
+    [0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].every(
+      (i) =>
+        !visible(target, i) ||
+        (previous[i] &&
+          Math.hypot(
+            anchor[i][0] - previous[i][0],
+            anchor[i][1] - previous[i][1],
+          ) < (i === 0 ? 0.045 : 0.07)),
+    );
   return { hint: null, anchor, keep };
 }
