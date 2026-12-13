@@ -247,7 +247,7 @@ function ZoomBar({ scale, onSelect }) {
         gap: 0,
         borderRadius: 28,
         paddingHorizontal: 4,
-        backgroundColor: "#0009",
+        backgroundColor: "#101012aa",
       }}
     >
       {[1, 2, 3].map((n) => {
@@ -274,9 +274,9 @@ function ZoomBar({ scale, onSelect }) {
             <View
               style={{
                 borderRadius: 23,
-                backgroundColor: selected ? "#303033ef" : "#0808088c",
-                width: selected ? 42 : 34,
-                height: selected ? 42 : 34,
+                backgroundColor: selected ? "#49494ce6" : "#11111388",
+                width: selected ? 40 : 32,
+                height: selected ? 40 : 32,
                 alignItems: "center",
                 justifyContent: "center",
               }}
@@ -307,6 +307,124 @@ const row = {
   paddingVertical: 9,
 };
 const label = { color: "white", fontWeight: "600", textAlign: "center" };
+const glassButton = {
+  height: 46,
+  width: 46,
+  borderRadius: 23,
+  alignItems: "center",
+  justifyContent: "center",
+  backgroundColor: "#101012ab",
+  borderColor: "#ffffff30",
+  borderWidth: 1,
+};
+function ModeRail({ mode, onSelect }) {
+  const [width, measure] = useState(0);
+  const [position] = useState(() => new Animated.Value(modes.indexOf(mode)));
+  useEffect(() => {
+    const motion = Animated.spring(position, {
+      toValue: modes.indexOf(mode),
+      speed: 24,
+      bounciness: 2,
+      useNativeDriver: true,
+    });
+    motion.start();
+    return () => motion.stop();
+  }, [mode, position]);
+  const slot = width / 4;
+  return (
+    <View style={{ alignItems: "center", paddingVertical: 6 }}>
+      <View
+        onLayout={(e) => measure(e.nativeEvent.layout.width)}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          width: "96%",
+          maxWidth: 440,
+          height: 46,
+        }}
+      >
+        {width > 0 && (
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              left: 2,
+              top: 6,
+              height: 34,
+              width: slot - 4,
+              borderRadius: 18,
+              backgroundColor: "#292929",
+              transform: [{ translateX: Animated.multiply(position, slot) }],
+            }}
+          />
+        )}
+        {[...modes, "Dump"].map((m) => (
+          <Pressable
+            key={m}
+            accessibilityRole="button"
+            accessibilityLabel={m === "Dump" ? "Photo Dump" : m}
+            accessibilityState={{ selected: m === mode }}
+            onPress={() => onSelect(m)}
+            style={({ pressed }) => ({
+              flex: 1,
+              height: 46,
+              justifyContent: "center",
+              paddingHorizontal: 5,
+              opacity: pressed ? 0.55 : 1,
+            })}
+          >
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              maxFontSizeMultiplier={1.15}
+              style={{
+                ...label,
+                fontSize: 12,
+                letterSpacing: 0.5,
+                color: mode === m ? gold : "#dedee2",
+              }}
+            >
+              {m.toUpperCase()}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+function Sheet({ children, style }) {
+  const [entry] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const motion = Animated.timing(entry, {
+      toValue: 1,
+      duration: 245,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    motion.start();
+    return () => motion.stop();
+  }, [entry]);
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          opacity: entry,
+          transform: [
+            {
+              translateY: entry.interpolate({
+                inputRange: [0, 1],
+                outputRange: [70, 0],
+              }),
+            },
+          ],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
 function Btn({ children, onPress, active }) {
   return (
     <Pressable
@@ -314,11 +432,11 @@ function Btn({ children, onPress, active }) {
       style={{
         padding: 13,
         borderRadius: 32,
-        backgroundColor: active ? gold : "#311924ed",
+        backgroundColor: active ? gold : "#303033",
         margin: 3,
       }}
     >
-      <Text style={[label, { color: active ? "#310b18" : "white" }]}>
+      <Text style={[label, { color: active ? "#111111" : "white" }]}>
         {children}
       </Text>
     </Pressable>
@@ -989,10 +1107,19 @@ function Snapzy() {
         borderRadius: 22,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "#ffffff20",
+        backgroundColor:
+          name === "camera-reverse-outline" || name === "images-outline"
+            ? "#303033"
+            : on
+              ? "#ffd60a1c"
+              : "transparent",
       })}
     >
-      <Ionicons name={name} size={21} color={on ? gold : "white"} />
+      <Ionicons
+        name={name}
+        size={name === "camera-reverse-outline" ? 27 : 22}
+        color={on ? gold : "white"}
+      />
     </Pressable>
   );
   const pill = (symbol, text, fn, accent = false) => (
@@ -1007,8 +1134,8 @@ function Snapzy() {
         paddingHorizontal: size.width < 355 ? 8 : 12,
         borderRadius: 24,
         borderWidth: 1,
-        borderColor: accent ? "#ffcb7090" : "#ffffff38",
-        backgroundColor: accent ? "#590f26ed" : "#0b0b0cd9",
+        borderColor: accent ? "#ffd60a55" : "#ffffff30",
+        backgroundColor: accent ? "#242425ef" : "#101012bc",
         opacity: pressed ? 0.7 : 1,
       })}
     >
@@ -1038,7 +1165,7 @@ function Snapzy() {
         paddingVertical: 11,
         margin: 3,
         borderRadius: 24,
-        backgroundColor: on ? "#70152f" : "#242126",
+        backgroundColor: on ? "#373321" : "#303033",
         borderWidth: 1,
         borderColor: on ? gold : "#ffffff12",
       }}
@@ -1102,7 +1229,7 @@ function Snapzy() {
     t("Tap the white circle to take a photo.", "ෆොටෝ එක ගන්න සුදු රවුම ඔබන්න."),
   ];
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: "#050505" }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#000000" }}>
       <StatusBar barStyle="light-content" />
       {page === -2 ? null : page < 3 ? (
         <ImageBackground source={poses[0][0]} style={{ flex: 1 }}>
@@ -1190,7 +1317,8 @@ function Snapzy() {
               style={{
                 ...row,
                 paddingVertical: 6,
-                justifyContent: "space-around",
+                paddingHorizontal: 12,
+                justifyContent: "space-between",
               }}
             >
               {icon(
@@ -1246,6 +1374,7 @@ function Snapzy() {
               flex: 1,
               position: "relative",
               overflow: "hidden",
+              borderRadius: 18,
               backgroundColor: "#111",
             }}
           >
@@ -1454,7 +1583,9 @@ function Snapzy() {
                     margin: 12,
                     padding: 12,
                     borderRadius: 26,
-                    backgroundColor: "#150c11d9",
+                    backgroundColor: "#101012e6",
+                    borderWidth: 1,
+                    borderColor: "#ffffff25",
                   }}
                 >
                   <Text style={{ ...label, fontSize: 13 }}>
@@ -1502,32 +1633,44 @@ function Snapzy() {
                   </View>
                 ) : (
                   <View
-                    style={{ alignItems: "center", paddingBottom: 12, gap: 8 }}
+                    style={{
+                      ...row,
+                      justifyContent: "space-between",
+                      paddingHorizontal: 16,
+                      paddingBottom: 16,
+                    }}
                   >
-                    <ZoomBar scale={scale} onSelect={selectZoom} />
-                    <View
-                      style={{
-                        ...row,
-                        paddingVertical: 0,
-                        width: "100%",
-                        justifyContent: "space-between",
-                        paddingHorizontal: 14,
-                      }}
+                    <Pressable
+                      accessibilityLabel={look === "Original" ? "Vibes" : look}
+                      accessibilityRole="button"
+                      onPress={() => panelSet("Vibes")}
+                      style={({ pressed }) => [
+                        glassButton,
+                        { opacity: pressed ? 0.6 : 1 },
+                      ]}
                     >
-                      {pill(
-                        "color-filter-outline",
-                        look === "Original" ? "Vibes" : look,
-                        () => panelSet("Vibes"),
-                      )}
-                      {scanning
-                        ? pill("stop", "Stop", stopScan, true)
-                        : pill(
-                            "sparkles",
-                            "AI Pose",
-                            () => panelSet("Poses"),
-                            true,
-                          )}
-                    </View>
+                      <Ionicons
+                        name="color-filter-outline"
+                        size={23}
+                        color={look === "Original" ? "white" : gold}
+                      />
+                    </Pressable>
+                    <ZoomBar scale={scale} onSelect={selectZoom} />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={scanning ? "Stop" : "AI Pose"}
+                      onPress={scanning ? stopScan : () => panelSet("Poses")}
+                      style={({ pressed }) => [
+                        glassButton,
+                        { opacity: pressed ? 0.6 : 1 },
+                      ]}
+                    >
+                      <Ionicons
+                        name={scanning ? "stop" : "body-outline"}
+                        size={23}
+                        color={gold}
+                      />
+                    </Pressable>
                   </View>
                 )}
               </View>
@@ -1545,51 +1688,14 @@ function Snapzy() {
               </Text>
             </View>
           ) : (
-            <View style={{ ...row, minHeight: 60, paddingVertical: 3 }}>
-              {[...modes, "Dump"].map((m) => (
-                <Pressable
-                  key={m}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: mode === m }}
-                  onPress={() => changeMode(m)}
-                  style={{
-                    paddingVertical: 9,
-                    flex: 1,
-                    alignItems: "center",
-                    gap: 5,
-                  }}
-                >
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    maxFontSizeMultiplier={1.1}
-                    style={{
-                      ...label,
-                      fontSize: size.width < 350 ? 10.5 : 12,
-                      letterSpacing: 0.6,
-                      color: mode === m ? gold : "#ccc",
-                    }}
-                  >
-                    {m.toUpperCase()}
-                  </Text>
-                  <View
-                    style={{
-                      width: 4,
-                      height: 4,
-                      borderRadius: 3,
-                      backgroundColor: mode === m ? gold : "transparent",
-                    }}
-                  />
-                </Pressable>
-              ))}
-            </View>
+            <ModeRail mode={mode} onSelect={changeMode} />
           )}
           <View
             style={{
               ...row,
               justifyContent: "space-between",
               paddingHorizontal: 32,
-              paddingBottom: 18,
+              paddingBottom: 12,
             }}
           >
             {matching ? (
@@ -1605,7 +1711,13 @@ function Snapzy() {
               >
                 <Image
                   source={{ uri: last }}
-                  style={{ width: 44, height: 44, borderRadius: 12 }}
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: "#ffffff42",
+                  }}
                 />
               </Pressable>
             ) : (
@@ -1629,11 +1741,15 @@ function Snapzy() {
             >
               <Animated.View
                 style={{
-                  width: 62,
-                  height: 62,
-                  borderRadius: matching ? 8 : 32,
+                  width: 66,
+                  height: 66,
+                  borderRadius: matching ? 10 : 33,
                   transform: [{ scale: matching ? 0.55 : pressScale }],
-                  backgroundColor: scanning ? gold : "white",
+                  backgroundColor: matching
+                    ? "#ff453a"
+                    : scanning
+                      ? gold
+                      : "white",
                 }}
               />
             </Pressable>
@@ -1654,7 +1770,7 @@ function Snapzy() {
                 ...fill,
                 zIndex: 50,
                 justifyContent: "flex-end",
-                backgroundColor: "#0006",
+                backgroundColor: "#0008",
               }}
             >
               <Pressable
@@ -1662,22 +1778,35 @@ function Snapzy() {
                 accessibilityLabel="Dismiss"
                 onPress={() => panelSet("")}
               />
-              <View
+              <Sheet
+                key={panel}
                 style={{
                   maxHeight: "82%",
-                  padding: 17,
+                  paddingHorizontal: 17,
+                  paddingTop: 9,
                   paddingBottom: Math.max(insets.bottom + 12, 22),
                   borderTopLeftRadius: 28,
                   borderTopRightRadius: 28,
-                  backgroundColor: "#191719",
+                  backgroundColor: "#1c1c1e",
+                  borderWidth: StyleSheet.hairlineWidth,
+                  borderColor: "#ffffff33",
                 }}
               >
+                <View
+                  style={{
+                    alignSelf: "center",
+                    width: 36,
+                    height: 5,
+                    borderRadius: 3,
+                    backgroundColor: "#55555a",
+                  }}
+                />{" "}
                 <View style={{ ...row, justifyContent: "space-between" }}>
                   <Text style={{ ...label, fontSize: 21 }}>
                     {panel === "Poses"
                       ? "AI Pose"
                       : panel === "Eagy"
-                        ? "Eagy • AI Pose"
+                        ? "Eagy"
                         : panel}
                   </Text>
                   {icon("close", () => panelSet(""))}
@@ -1771,7 +1900,7 @@ function Snapzy() {
                     <>
                       <Text
                         style={{
-                          color: "#decaca",
+                          color: "#c7c7cc",
                           lineHeight: 21,
                           marginBottom: 8,
                         }}
@@ -1805,7 +1934,13 @@ function Snapzy() {
                             )
                           : t("Pose library", "ඉරියව් එකතුව")}
                       </Text>
-                      <ScrollView horizontal key={order.join(",")}>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        snapToInterval={130}
+                        decelerationRate="fast"
+                        key={order.join(",")}
+                      >
                         {(order.length
                           ? order
                           : [
@@ -1818,27 +1953,58 @@ function Snapzy() {
                           <Pressable
                             key={i}
                             onPress={() => selectPose(i)}
-                            style={{ width: 120, margin: 5 }}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: i === pose }}
+                            style={({ pressed }) => ({
+                              width: 120,
+                              margin: 5,
+                              opacity: pressed ? 0.7 : 1,
+                            })}
                           >
-                            {poses[i][0] ? (
-                              <Image
-                                resizeMode="contain"
-                                source={poses[i][0]}
-                                style={{
-                                  width: 120,
-                                  height: 154,
-                                  borderRadius: 15,
-                                }}
-                              />
-                            ) : (
-                              <Figure points={library[i]} w={120} h={154} />
-                            )}
+                            <View
+                              style={{
+                                backgroundColor: "#111113",
+                                borderRadius: 15,
+                                overflow: "hidden",
+                              }}
+                            >
+                              {" "}
+                              {poses[i][0] ? (
+                                <Image
+                                  resizeMode="contain"
+                                  source={poses[i][0]}
+                                  style={{
+                                    width: 120,
+                                    height: 154,
+                                    borderRadius: 15,
+                                  }}
+                                />
+                              ) : (
+                                <Figure points={library[i]} w={120} h={154} />
+                              )}
+                              {i === pose && (
+                                <View
+                                  pointerEvents="none"
+                                  style={[
+                                    fill,
+                                    {
+                                      borderRadius: 15,
+                                      borderWidth: 2,
+                                      borderColor: gold,
+                                    },
+                                  ]}
+                                />
+                              )}
+                            </View>
                             <Text
                               style={{
                                 ...label,
                                 fontSize: 12,
                                 marginTop: 6,
-                                color: i === daily ? gold : "white",
+                                color:
+                                  i === pose || i === order[0]
+                                    ? gold
+                                    : "#ebebf5",
                               }}
                             >
                               {order.indexOf(i) >= 0 && order.indexOf(i) < 3
@@ -1893,7 +2059,7 @@ function Snapzy() {
                     </>
                   )}
                 </ScrollView>
-              </View>
+              </Sheet>
             </View>
           )}
         </>
