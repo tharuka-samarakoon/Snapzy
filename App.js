@@ -36,6 +36,164 @@ import store from "@react-native-async-storage/async-storage";
 import { AppState } from "react-native";
 import * as Picker from "expo-image-picker";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
+// Normalized PoseNet joints shared by the illustration and the matcher.
+function stance(elbows, hands, feet) {
+  return [
+    [0.5, 0.145],
+    [0.526, 0.13],
+    [0.474, 0.13],
+    null,
+    null,
+    [0.619, 0.245],
+    [0.381, 0.245],
+    ...elbows,
+    ...hands,
+    [0.57, 0.51],
+    [0.43, 0.51],
+    [0.57, 0.7],
+    [0.43, 0.7],
+    ...feet,
+  ].map((p) => (p ? [...p, 1] : [0, 0, 0]));
+}
+const wide = [
+    [0.68, 0.91],
+    [0.32, 0.91],
+  ],
+  relaxed = [
+    [0.61, 0.91],
+    [0.39, 0.91],
+  ];
+const sketches = [
+  [
+    stance(
+      [
+        [0.75, 0.36],
+        [0.25, 0.36],
+      ],
+      [
+        [0.59, 0.46],
+        [0.41, 0.46],
+      ],
+      wide,
+    ),
+    "Stand wide, hands on hips",
+    "පාද ඈත් කරලා අත් දෙක ඉණට තියාගන්න",
+  ],
+  [
+    stance(
+      [
+        [0.76, 0.2],
+        [0.35, 0.39],
+      ],
+      [
+        [0.61, 0.1],
+        [0.34, 0.54],
+      ],
+      relaxed,
+    ),
+    "Bring one hand to your hair",
+    "එක අතක් හිස ළඟට ගන්න",
+  ],
+  [
+    stance(
+      [
+        [0.72, 0.145],
+        [0.28, 0.145],
+      ],
+      [
+        [0.84, 0.035],
+        [0.16, 0.035],
+      ],
+      wide,
+    ),
+    "Reach up in a V",
+    "අත් දෙක ඉහළට දිග හැරලා V හැඩයට තියාගන්න",
+  ],
+  [
+    stance(
+      [
+        [0.65, 0.38],
+        [0.35, 0.38],
+      ],
+      [
+        [0.65, 0.54],
+        [0.35, 0.54],
+      ],
+      [
+        [0.45, 0.91],
+        [0.55, 0.91],
+      ],
+    ),
+    "Cross your ankles, relax your arms",
+    "වළලුකර හරස් කරලා අත් දෙක පහළට දාන්න",
+  ],
+];
+function Figure({ points, w, h }) {
+  const links = [
+    [5, 6],
+    [5, 7],
+    [7, 9],
+    [6, 8],
+    [8, 10],
+    [5, 11],
+    [6, 12],
+    [11, 12],
+    [11, 13],
+    [12, 14],
+    [13, 15],
+    [14, 16],
+  ];
+  const weight = w * 0.055;
+  return (
+    <View
+      accessible
+      accessibilityLabel="Pose illustration"
+      style={{
+        width: w,
+        height: h,
+        backgroundColor: "#162438",
+        borderRadius: w * 0.12,
+        overflow: "hidden",
+      }}
+    >
+      {links.map(([i, j]) => {
+        const [x, y] = points[i],
+          [u, v] = points[j],
+          dx = (u - x) * w,
+          dy = (v - y) * h,
+          len = Math.hypot(dx, dy);
+        return (
+          <View
+            key={i + "-" + j}
+            style={{
+              position: "absolute",
+              width: len + weight,
+              height: weight,
+              left: ((x + u) * w) / 2 - (len + weight) / 2,
+              top: ((y + v) * h) / 2 - weight / 2,
+              borderRadius: weight,
+              backgroundColor: [7, 8, 9, 10, 15, 16].includes(j)
+                ? gold
+                : "#dceafa",
+              transform: [{ rotate: Math.atan2(dy, dx) + "rad" }],
+            }}
+          />
+        );
+      })}
+      <View
+        style={{
+          position: "absolute",
+          width: w * 0.19,
+          height: w * 0.19,
+          left: w * 0.405,
+          top: h * 0.135 - w * 0.095,
+          borderRadius: w,
+          backgroundColor: "#dceafa",
+        }}
+      />
+    </View>
+  );
+}
 const samples = [
   [
     require("./photo-1524504388940-b1c1722653e1.jpg"),
@@ -62,6 +220,7 @@ const samples = [
     "Relax your shoulders",
     "උරහිස් ලිහිල් කරන්න",
   ],
+  ...sketches.map(([, en, si]) => [null, en, si]),
 ];
 const modes = ["Portrait", "Photo", "Booth"];
 function swipeMode(mode, dx, dy) {
@@ -226,9 +385,13 @@ function Snapzy() {
       "මගේ ඉරියව්ව " + (i + 1),
     ]),
   ];
-  const library = [...targets, ...refs.map((r) => r.points)];
+  const library = [
+    ...targets,
+    ...sketches.map(([points]) => points),
+    ...refs.map((r) => r.points),
+  ];
   function recommend(points) {
-    const sorted = rankPoses(points, library);
+    const sorted = usable(points) ? rankPoses(points, library) : [];
     rank(sorted);
     return sorted[0] ?? -1;
   }
@@ -444,7 +607,7 @@ function Snapzy() {
     [panel, panelSet] = useState(""),
     [flash, light] = useState(false),
     [grid, lines] = useState(true),
-    [voice, sound] = useState(false),
+    [voice, sound] = useState(true),
     [info, tell] = useState(""),
     [scanning, scanState] = useState(false),
     [look, choose] = useState("Original"),
@@ -574,13 +737,20 @@ function Snapzy() {
     }
     busy.current = true;
     let previous = "",
+      lastSpoken = -Infinity,
       first = null;
-    const guide = (msg) => {
-      if (previous !== msg) {
-        previous = msg;
-        say(msg);
-      }
-    };
+    function guide(msg, priority = false) {
+      tell(msg);
+      const now = Date.now();
+      if (
+        !voice ||
+        (!priority && now - lastSpoken < (msg === previous ? 5600 : 2500))
+      )
+        return;
+      previous = msg;
+      lastSpoken = now;
+      say(msg);
+    }
     try {
       tell(t("Reading the reference…", "රූපය පරීක්ෂා කරනවා…"));
       let target = smart ? null : library[pose];
@@ -598,10 +768,11 @@ function Snapzy() {
       guide(
         smart
           ? t("Look at the camera", "කැමරාව දිහා බලන්න")
-          : t("Match the small photo", "පොඩි රූපයේ විදිහට ඉන්න"),
+          : poses[pose][si ? 2 : 1],
+        true,
       );
       for (let n = 0; n < 20 && Date.now() < until; n++) {
-        await wait(first ? 500 : 900);
+        await wait(first ? 420 : 680);
         if (id !== token.current || !cam.current) return;
         progress(n + 1);
         const sample = await takeFrame({
@@ -614,6 +785,10 @@ function Snapzy() {
           const data = await engine.current("scan", [sample.uri]);
           if (id !== token.current) return;
           if (!target) {
+            if (data.brightness < 36 || data.brightness > 228) {
+              guide(coach(data, si).hint);
+              continue;
+            }
             const index = recommend(data.points);
             if (index < 0) {
               guide(t("Show your eyes and shoulders", "ඇස් සහ උරහිස් පෙන්වන්න"));
@@ -621,8 +796,8 @@ function Snapzy() {
             }
             target = library[index];
             pick(index);
-            guide(poses[index][si ? 2 : 1]);
-            await wait(1250);
+            guide(poses[index][si ? 2 : 1], true);
+            await wait(2000);
             continue;
           }
           const result = evaluateHold(target, data, first, si);
@@ -634,11 +809,12 @@ function Snapzy() {
           }
           if (!result.keep) {
             hold(true);
-            guide(t("Perfect. Hold still", "හරි. ඔහොම ඉන්න"));
+            guide(t("Hold still", "ඔහොම ඉන්න"), true);
             continue;
           }
           // Keep the checked frame rather than waiting for another shutter.
           retained = true;
+          Speech.stop();
           await review(sample.uri);
           return;
         } finally {
@@ -649,7 +825,13 @@ function Snapzy() {
         }
       }
       if (id === token.current)
-        guide(t("No match yet. Try again", "තවම ගැළපුණේ නැහැ. ආයෙත් බලමු"));
+        guide(
+          t(
+            "Try again or choose another pose",
+            "ආයෙත් බලමු. නැත්නම් වෙනත් ඉරියව්වක් තෝරන්න",
+          ),
+          true,
+        );
     } catch (e) {
       if (id === token.current) tell("Eagy · " + e.message);
     } finally {
@@ -692,6 +874,12 @@ function Snapzy() {
             if (index >= 0) {
               result.pose = index;
               result.hint = poses[index][si ? 2 : 1];
+            } else {
+              result.pose = -1;
+              result.hint = t(
+                "Show your eyes and shoulders",
+                "ඇස් සහ උරහිස් පෙන්වන්න",
+              );
             }
           }
         } finally {
@@ -703,6 +891,7 @@ function Snapzy() {
           pick(result.pose);
           side(false);
           say(result.hint);
+          if (result.pose >= 0) panelSet("Poses");
           return;
         }
         if (result.raised) {
@@ -1239,11 +1428,15 @@ function Snapzy() {
                     overflow: "hidden",
                   }}
                 >
-                  <Image
-                    resizeMode="contain"
-                    source={poses[pose][0]}
-                    style={{ width: "100%", height: "100%" }}
-                  />
+                  {poses[pose][0] ? (
+                    <Image
+                      resizeMode="contain"
+                      source={poses[pose][0]}
+                      style={{ width: "100%", height: "100%" }}
+                    />
+                  ) : (
+                    <Figure points={library[pose]} w={55} h={75} />
+                  )}
                 </Pressable>
               )}
               {error || info ? (
@@ -1606,7 +1799,10 @@ function Snapzy() {
                       </View>
                       <Text style={{ color: gold, fontSize: 12, marginTop: 8 }}>
                         {order.length
-                          ? t("Closest matches first", "ළඟම ගැළපීම් මුලින්")
+                          ? t(
+                              "Best fits first · tap a pose to hear the cue",
+                              "ගැළපෙනම ඉරියව් මුලින් • උපදෙස අහන්න රූපය ඔබන්න",
+                            )
                           : t("Pose library", "ඉරියව් එකතුව")}
                       </Text>
                       <ScrollView horizontal key={order.join(",")}>
@@ -1624,14 +1820,19 @@ function Snapzy() {
                             onPress={() => selectPose(i)}
                             style={{ width: 120, margin: 5 }}
                           >
-                            <Image
-                              source={poses[i][0]}
-                              style={{
-                                width: 120,
-                                height: 154,
-                                borderRadius: 15,
-                              }}
-                            />
+                            {poses[i][0] ? (
+                              <Image
+                                resizeMode="contain"
+                                source={poses[i][0]}
+                                style={{
+                                  width: 120,
+                                  height: 154,
+                                  borderRadius: 15,
+                                }}
+                              />
+                            ) : (
+                              <Figure points={library[i]} w={120} h={154} />
+                            )}
                             <Text
                               style={{
                                 ...label,
@@ -1640,11 +1841,12 @@ function Snapzy() {
                                 color: i === daily ? gold : "white",
                               }}
                             >
-                              {order[0] === i
-                                ? t("✦ Best match", "✦ හොඳම ගැළපීම")
+                              {order.indexOf(i) >= 0 && order.indexOf(i) < 3
+                                ? "✦ " + (order.indexOf(i) + 1) + " · "
                                 : i === daily
-                                  ? "✦ Daily pose"
-                                  : poses[i][si ? 2 : 1]}
+                                  ? "✦ "
+                                  : ""}
+                              {poses[i][si ? 2 : 1]}
                             </Text>
                           </Pressable>
                         ))}
