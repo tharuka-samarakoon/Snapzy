@@ -11,6 +11,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useState, useRef, useEffect } from "react";
 import {
   View,
+  Animated,
+  Easing,
   Text,
   Pressable,
   Image,
@@ -61,7 +63,83 @@ const samples = [
     "උරහිස් ලිහිල් කරන්න",
   ],
 ];
-const gold = "#ffbf48",
+const modes = ["Portrait", "Photo", "Booth"];
+function swipeMode(mode, dx, dy) {
+  const index = modes.indexOf(mode);
+  if (index < 0 || Math.abs(dx) < 48 || Math.abs(dx) < 1.6 * Math.abs(dy))
+    return;
+  return modes[index + (dx < 0 ? 1 : -1)];
+}
+function ZoomBar({ scale, onSelect }) {
+  const [zoom, setZoom] = useState(1);
+  useEffect(() => {
+    // Synchronize after returning from review or pose coaching.
+    scale.stopAnimation((value) => setZoom(Number(value.toFixed(1))));
+    const id = scale.addListener(({ value }) =>
+      setZoom(Number(value.toFixed(1))),
+    );
+    return () => scale.removeListener(id);
+  }, [scale]);
+  return (
+    <View
+      style={{
+        ...row,
+        paddingVertical: 0,
+        gap: 0,
+        borderRadius: 28,
+        paddingHorizontal: 4,
+        backgroundColor: "#0009",
+      }}
+    >
+      {[1, 2, 3].map((n) => {
+        const selected =
+          n === 1
+            ? zoom < 1.5
+            : n === 2
+              ? zoom >= 1.5 && zoom < 2.5
+              : zoom >= 2.5;
+        return (
+          <Pressable
+            key={n}
+            accessibilityLabel={"Zoom " + n + "x"}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onPress={() => onSelect(n)}
+            style={{
+              width: 48,
+              height: 48,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <View
+              style={{
+                borderRadius: 23,
+                backgroundColor: selected ? "#303033ef" : "#0808088c",
+                width: selected ? 42 : 34,
+                height: selected ? 42 : 34,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Text
+                maxFontSizeMultiplier={1.1}
+                style={{
+                  ...label,
+                  fontSize: selected ? 15 : 13,
+                  color: selected ? gold : "white",
+                }}
+              >
+                {selected ? Number(zoom.toFixed(1)) + "×" : n}
+              </Text>
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+const gold = "#ffd60a",
   fill = StyleSheet.absoluteFill;
 const row = {
   flexDirection: "row",
@@ -134,7 +212,6 @@ function Snapzy() {
   }
   const [refs, refPhoto] = useState([]),
     [order, rank] = useState([]),
-    [zoom, setZoom] = useState(1),
     [portrait, frame] = useState(false);
   const [active, setActive] = useState(AppState.currentState !== "background"),
     [epoch, retry] = useState(0),
@@ -220,9 +297,55 @@ function Snapzy() {
     ).uri;
   }
   const pinch = useRef(null);
+  const [scale] = useState(() => new Animated.Value(1));
+  const zoomNow = useRef(1);
+  const [pressScale] = useState(() => new Animated.Value(1));
+  const [curtain] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const id = scale.addListener(({ value }) => {
+      zoomNow.current = value;
+    });
+    return () => {
+      scale.removeListener(id);
+      scale.stopAnimation();
+    };
+  }, [scale]);
+  function selectZoom(value) {
+    if (busy.current || scanning) return;
+    Animated.timing(scale, {
+      toValue: value,
+      duration: 210,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }
+  function pressShutter(toValue) {
+    Animated.spring(pressScale, {
+      toValue,
+      speed: 38,
+      bounciness: 3,
+      useNativeDriver: true,
+    }).start();
+  }
+  function changeMode(next) {
+    if (!next || busy.current || scanning || pose >= 0) return;
+    if (next === "Dump") return panelSet("Photo Dump");
+    if (next === mode) return;
+    modeSet(next);
+    frame(next === "Portrait");
+    tell("");
+    curtain.setValue(0.36);
+    Animated.timing(curtain, {
+      toValue: 0,
+      duration: 180,
+      useNativeDriver: true,
+    }).start();
+  }
+  const swipe = useRef(null);
   function beginPinch(e) {
     const d = span(e);
-    pinch.current = d ? { d, zoom } : null;
+    scale.stopAnimation();
+    pinch.current = d ? { d, zoom: zoomNow.current } : null;
   }
   function movePinch(e) {
     const d = span(e);
@@ -231,9 +354,11 @@ function Snapzy() {
       return;
     }
     if (!pinch.current) return beginPinch(e);
-    setZoom(clampZoom((pinch.current.zoom * d) / pinch.current.d));
+    scale.setValue(clampZoom((pinch.current.zoom * d) / pinch.current.d));
   }
   async function takeFrame(options) {
+    scale.stopAnimation();
+    const zoom = zoomNow.current;
     const photo = await cam.current.takePictureAsync(options);
     if (zoom === 1) return photo;
     try {
@@ -356,10 +481,7 @@ function Snapzy() {
     ],
     [
       "OOTD",
-      t(
-        "Step back until your shoes are in frame",
-        "සපත්තු පෙනෙන තුරු පස්සට යන්න",
-      ),
+      t("Step back until your shoes are in frame", "සපත්තු පෙනෙන තුරු පස්සට යන්න"),
     ],
   ];
   function say(message, read = voice) {
@@ -494,9 +616,7 @@ function Snapzy() {
           if (!target) {
             const index = recommend(data.points);
             if (index < 0) {
-              guide(
-                t("Show your eyes and shoulders", "ඇස් සහ උරහිස් පෙන්වන්න"),
-              );
+              guide(t("Show your eyes and shoulders", "ඇස් සහ උරහිස් පෙන්වන්න"));
               continue;
             }
             target = library[index];
@@ -672,14 +792,16 @@ function Snapzy() {
     <Pressable
       accessibilityLabel={name}
       onPress={fn}
-      style={{
-        width: 42,
-        height: 42,
+      style={({ pressed }) => ({
+        opacity: pressed ? 0.6 : 1,
+        transform: [{ scale: pressed ? 0.92 : 1 }],
+        width: 44,
+        height: 44,
         borderRadius: 22,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "#ffffff0e",
-      }}
+        backgroundColor: "#ffffff20",
+      })}
     >
       <Ionicons name={name} size={21} color={on ? gold : "white"} />
     </Pressable>
@@ -839,9 +961,7 @@ function Snapzy() {
               >
                 {page < 0 ? t("Try demo", "අත්හදා බලන්න") : t("Next", "ඊළඟ")}
               </Btn>
-              {page >= 0 && (
-                <Btn onPress={finish}>{t("Skip", "මඟ හරින්න")}</Btn>
-              )}
+              {page >= 0 && <Btn onPress={finish}>{t("Skip", "මඟ හරින්න")}</Btn>}
             </View>
           </View>
         </ImageBackground>
@@ -941,21 +1061,51 @@ function Snapzy() {
             }}
           >
             {live && (
-              <CameraView
-                ref={cam}
-                key={epoch}
-                facing={front ? "front" : "back"}
-                flash={!matching && flash ? "on" : "off"}
-                zoom={0}
-                mirror={front}
-                onCameraReady={() => setReady(true)}
-                onMountError={(e) => {
-                  setReady(false);
-                  fail(e.message);
-                }}
-                style={[fill, { transform: [{ scale: zoom }] }]}
-              />
+              <Animated.View style={[fill, { transform: [{ scale }] }]}>
+                <CameraView
+                  ref={cam}
+                  key={epoch}
+                  facing={front ? "front" : "back"}
+                  flash={!matching && flash ? "on" : "off"}
+                  zoom={0}
+                  mirror={front}
+                  onCameraReady={() => setReady(true)}
+                  onMountError={(e) => {
+                    setReady(false);
+                    fail(e.message);
+                  }}
+                  style={fill}
+                />
+              </Animated.View>
             )}
+            <Animated.View
+              pointerEvents="none"
+              style={[fill, { backgroundColor: "black", opacity: curtain }]}
+            />
+            <View
+              style={fill}
+              accessible={false}
+              onStartShouldSetResponder={() =>
+                pose < 0 && !scanning && !busy.current
+              }
+              onResponderGrant={({ nativeEvent: e }) => {
+                swipe.current = { x: e.pageX, y: e.pageY };
+              }}
+              onResponderMove={({ nativeEvent: e }) => {
+                if (e.touches.length > 1) swipe.current = null;
+              }}
+              onResponderTerminate={() => {
+                swipe.current = null;
+              }}
+              onResponderRelease={({ nativeEvent: e }) => {
+                const start = swipe.current;
+                swipe.current = null;
+                if (start)
+                  changeMode(
+                    swipeMode(mode, e.pageX - start.x, e.pageY - start.y),
+                  );
+              }}
+            />
             <View
               pointerEvents="box-none"
               style={fill}
@@ -1161,63 +1311,7 @@ function Snapzy() {
                   <View
                     style={{ alignItems: "center", paddingBottom: 12, gap: 8 }}
                   >
-                    <View
-                      style={{
-                        ...row,
-                        paddingVertical: 0,
-                        gap: 4,
-                        borderRadius: 28,
-                        paddingHorizontal: 4,
-                        backgroundColor: "#0009",
-                      }}
-                    >
-                      {[1, 2, 3].map((n) => {
-                        const selected =
-                          n === 1
-                            ? zoom < 1.5
-                            : n === 2
-                              ? zoom >= 1.5 && zoom < 2.5
-                              : zoom >= 2.5;
-                        return (
-                          <Pressable
-                            key={n}
-                            accessibilityLabel={"Zoom " + n + "x"}
-                            accessibilityState={{ selected }}
-                            onPress={() => setZoom(n)}
-                            style={{
-                              width: 46,
-                              height: 46,
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                          >
-                            <View
-                              style={{
-                                borderRadius: 23,
-                                backgroundColor: selected
-                                  ? "#303033ef"
-                                  : "#0808088c",
-                                width: selected ? 42 : 34,
-                                height: selected ? 42 : 34,
-                                alignItems: "center",
-                                justifyContent: "center",
-                              }}
-                            >
-                              <Text
-                                maxFontSizeMultiplier={1.1}
-                                style={{
-                                  ...label,
-                                  fontSize: selected ? 15 : 13,
-                                  color: selected ? gold : "white",
-                                }}
-                              >
-                                {selected ? Number(zoom.toFixed(1)) + "×" : n}
-                              </Text>
-                            </View>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
+                    <ZoomBar scale={scale} onSelect={selectZoom} />
                     <View
                       style={{
                         ...row,
@@ -1259,16 +1353,12 @@ function Snapzy() {
             </View>
           ) : (
             <View style={{ ...row, minHeight: 60, paddingVertical: 3 }}>
-              {["Portrait", "Photo", "Booth", "Dump"].map((m) => (
+              {[...modes, "Dump"].map((m) => (
                 <Pressable
                   key={m}
-                  onPress={() => {
-                    if (scanning) return;
-                    if (m === "Dump") return panelSet("Photo Dump");
-                    modeSet(m);
-                    frame(m === "Portrait");
-                    tell("");
-                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: mode === m }}
+                  onPress={() => changeMode(m)}
                   style={{
                     paddingVertical: 9,
                     flex: 1,
@@ -1329,7 +1419,10 @@ function Snapzy() {
               icon("images-outline", () => panelSet("Photo Dump"))
             )}
             <Pressable
-              accessibilityLabel="Capture"
+              accessibilityRole="button"
+              accessibilityLabel={matching ? "Stop" : "Capture"}
+              onPressIn={() => pressShutter(0.84)}
+              onPressOut={() => pressShutter(1)}
               disabled={!matching && (!ready || scanning)}
               onPress={() =>
                 matching ? stopScan() : delay ? timed() : capture()
@@ -1341,12 +1434,12 @@ function Snapzy() {
                 padding: 4,
               }}
             >
-              <View
+              <Animated.View
                 style={{
                   width: 62,
                   height: 62,
                   borderRadius: matching ? 8 : 32,
-                  transform: [{ scale: matching ? 0.55 : 1 }],
+                  transform: [{ scale: matching ? 0.55 : pressScale }],
                   backgroundColor: scanning ? gold : "white",
                 }}
               />
@@ -1358,7 +1451,7 @@ function Snapzy() {
                 stopScan();
                 setReady(false);
                 flip(!front);
-                setZoom(1);
+                scale.setValue(1);
               })
             )}
           </View>
@@ -1505,8 +1598,7 @@ function Snapzy() {
                           voice ? "volume-high" : "volume-mute",
                           () => {
                             sound(!voice);
-                            if (!voice)
-                              say(t("Voice on", "හඬ සක්‍රියයි"), true);
+                            if (!voice) say(t("Voice on", "හඬ සක්‍රියයි"), true);
                             else Speech.stop();
                           },
                           voice,
@@ -1573,10 +1665,7 @@ function Snapzy() {
                           external(false);
                         }}
                       >
-                        {t(
-                          "+ Gallery poses · up to 6",
-                          "+ ගැලරියෙන් රූප 6ක් දක්වා",
-                        )}
+                        {t("+ Gallery poses · up to 6", "+ ගැලරියෙන් රූප 6ක් දක්වා")}
                       </Btn>
                       <Btn
                         onPress={() =>
